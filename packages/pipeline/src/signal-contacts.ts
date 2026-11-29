@@ -48,13 +48,14 @@ export async function attachSignalContacts<L extends { opportunity: { kind: stri
   return { companies: want.size, searched, found: n, ...(search ? {} : { skipped: "EXA_API_KEY not set" }) };
 }
 
-/** A company a supplier sells to on a public tender: the winner the notice or the award watch names, or a company that
- *  won similar tenders (a likely bidder, never claimed to be bidding). */
-export interface Customer { name: string; domain?: string | null; relation: "winner" | "won_similar"; people: SignalPerson[] }
+/** A company a supplier sells to on a public tender: a winner the notice or the award watch names, a bidder the news
+ *  named (bids received / technically qualified), or a company that won similar tenders (a likely bidder, never claimed
+ *  to be bidding). */
+export interface Customer { name: string; domain?: string | null; relation: "winner" | "bidder" | "won_similar"; people: SignalPerson[] }
 const CUSTOMER_USAGE = "exa_customer_contacts";
 /** past winners searched per lead when nobody has won yet */
 export const CUSTOMERS_PER_LEAD = 3;
-type CustEv = { url: string; need?: { what: string; role?: string }; gov?: { winner: { name: string } | null } | null };
+type CustEv = { url: string; need?: { what: string; role?: string }; gov?: { winner: { name: string; others?: string[] } | null; bidders?: string[] } | null };
 
 /**
  * Who a supplier sells to on a public tender (`via_winner` needs): people at the winner when one is named, else at up
@@ -72,7 +73,9 @@ export async function attachCustomerContacts<L extends { events: CustEv[]; prece
   for (const l of leads) {
     const e = l.events[0];
     if (!e?.gov || e.need?.role !== "via_winner") continue;
-    const cs = e.gov.winner ? [{ name: e.gov.winner.name, domain: null, relation: "winner" as const }]
+    // every winner (a tender split between companies); else the bidders the news named; else past winners
+    const cs: { name: string; domain: string | null; relation: Customer["relation"] }[] = e.gov.winner ? [e.gov.winner.name, ...(e.gov.winner.others ?? [])].map((name) => ({ name, domain: null, relation: "winner" as const }))
+      : e.gov.bidders?.length ? e.gov.bidders.slice(0, CUSTOMERS_PER_LEAD + 2).map((name) => ({ name, domain: null, relation: "bidder" as const }))
       : (l.precedents ?? []).slice(0, CUSTOMERS_PER_LEAD).map((p) => ({ name: p.winner, domain: p.domain ?? null, relation: "won_similar" as const }));
     if (!cs.length) continue;
     plan.set(l, cs);
@@ -84,7 +87,7 @@ export async function attachCustomerContacts<L extends { events: CustEv[]; prece
   let n = 0;
   for (const [l, cs] of plan) {
     l.customers = cs.map((c) => ({ ...c, people: found.get(entityKey(c.name)) ?? [] }));
-    const w = l.customers.find((c) => c.relation === "winner");
+    const w = l.customers.find((c) => c.relation === "winner" && c.people.length) ?? l.customers.find((c) => c.relation === "winner");
     if (w?.people.length) { l.signalContacts = w.people; l.signalEntity = w.name; l.signalSide = "winner"; }
     if (l.customers.some((c) => c.people.length)) n++;
   }

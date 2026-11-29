@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Pack } from "@tell/config";
-import { serperNews, companyKey, type NewsItem } from "@tell/watchers";
+import { serperNews, companyKey, readArticle, type NewsItem } from "@tell/watchers";
 import { HaikuClient, readPrecedents, type EventCheck, type LlmClient, type Precedent } from "@tell/extract";
 import { getDb, tenderPrecedents, companySeeds, inArray, and, eq } from "@tell/db";
 import { neonUsage, type UsageStore } from "./usage.js";
@@ -47,7 +47,34 @@ export function precedentsForEvent(rows: Precedent[], ev: { url: string; winner?
   return out;
 }
 
+/** Price, size and buyer for precedent rows that lack them, from each row's own article (in place). One article per
+ *  report URL, the rows it names filled by winner. */
+export async function fillPrices(rows: Precedent[], k: { kind: string; region: string }, llm: LlmClient & { spent?: number }, usage: UsageStore, capUsd: number,
+  article?: ((url: string) => Promise<{ text: string } | null>) | null): Promise<number> {
+  const read = article === undefined ? readArticle : article;
+  if (!read) return 0;
+  const urls = [...new Set(rows.filter((r) => !r.price).map((r) => r.url))].slice(0, Number(process.env.PRECEDENT_ARTICLES ?? 2));
+  let filled = 0;
+  for (const url of urls) {
+    const a = await read(url).catch(() => null);
+    if (!a) continue;
+    const before = llm.spent ?? 0;
+    const got = await readPrecedents(llm, k.kind, k.region, [{ title: "", snippet: a.text, url, postedAt: null }]).catch(() => []);
+    if (llm.spent != null) await usage.addSpend("haiku_precedent", llm.spent - before, capUsd);
+    for (const r of rows.filter((x) => x.url === url)) {
+      const m = got.find((g) => winnerKey(g.winner) === winnerKey(r.winner) || winnerKey(g.winner).startsWith(winnerKey(r.winner)) || winnerKey(r.winner).startsWith(winnerKey(g.winner)));
+      if (!m) continue;
+      if (!r.price && m.price) { r.price = m.price; filled++; }
+      if (!r.quantity && m.quantity) r.quantity = m.quantity;
+      if (!r.buyer && m.buyer) r.buyer = m.buyer;
+    }
+  }
+  return filled;
+}
+
 export interface PrecedentDeps {
+  /** a past win's full article (watchers readArticle); null = off */
+  article?: ((url: string) => Promise<{ text: string } | null>) | null;
   llm?: (LlmClient & { spent?: number }) | null;
   news?: ((q: string, gl: string) => Promise<NewsItem[]>) | null;
   usage?: UsageStore;
@@ -99,6 +126,9 @@ export async function precedentsFor(evs: PrecedentEvent[], pack: Pack, opts: { n
     const rows = await readPrecedents(llm, k.kind, k.region, items).catch(() => null);
     if (llm.spent != null) await usage.addSpend("haiku_precedent", llm.spent - before, capUsd);
     if (!rows) continue;
+    // a headline rarely carries the price: the full article of up to PRECEDENT_ARTICLES (2) wins without one is read
+    // for it (the same reader, held to the article's words), so a bidder sees a price band
+    await fillPrices(rows, k, llm, usage, capUsd, opts.deps?.article);
     byKey.set(key, rows);
     // facts, not deliveries: cached on dry runs too, so a dry run doesn't pay for the same search twice
     await db.insert(tenderPrecedents).values({ id: key, kind: k.kind, region: k.region, rows, checkedAt: opts.now })

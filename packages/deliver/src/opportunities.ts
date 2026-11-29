@@ -76,6 +76,10 @@ export function checkedLines(e: OppLead["events"][number] | undefined): string[]
 }
 
 /** "Headline (Outlet)" -> the headline and the outlet (pure; exported for tests). */
+/** "A", "A and B", "A, B and C" (pure) */
+const andList = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+/** every winner a notice or an award names (pure; exported for tests) */
+export const winnersText = (w: { name: string; others?: string[] }) => andList([w.name, ...(w.others ?? [])]);
 const PHASE_LABEL = { planned: "planned (no tender yet)", open: "tender open", awarded: "awarded", executing: "work under way" } as const;
 const dayLabel = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 /** Days to a bid date, as words (pure). */
@@ -99,7 +103,8 @@ export function tenderLines(g: GovFacts | null | undefined, now: Date): string[]
     ...(t?.tenderId ? [`Tender no.: ${t.tenderId}`] : []),
     ...(t?.eligibility.length ? [`Eligibility: ${t.eligibility.join("; ")}`] : []),
     ...(o ? [`Officer (as printed): ${[o.name, o.title].filter(Boolean).join(", ")}${[o.email, o.phone].filter(Boolean).length ? ` · ${[o.email, o.phone].filter(Boolean).join(" · ")}` : ""}`] : []),
-    ...(g.winner ? [`Awarded to: ${g.winner.name}`] : []),
+    ...(g.winner ? [`Awarded to: ${winnersText(g.winner)}`] : []),
+    ...(!g.winner && g.bidders?.length ? [`Bidders (as reported): ${g.bidders.join(", ")}`] : []),
   ];
 }
 const monthOf = (iso: string | null) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" }) : null);
@@ -112,7 +117,8 @@ export function roleLine(l: Pick<OppLead, "events" | "precedents">, now: Date): 
   const e = l.events[0], g = e?.gov;
   if (!g || !e?.need) return null;
   if (e.need.role === "via_winner") {
-    if (g.winner) return `Sell to the winner, ${g.winner.name}: it now has to buy ${e.need.what}.`;
+    if (g.winner) return g.winner.others?.length ? `Sell to the winners, ${winnersText(g.winner)}: they now have to buy ${e.need.what}.` : `Sell to the winner, ${g.winner.name}: it now has to buy ${e.need.what}.`;
+    if (g.bidders?.length) return `Sell to the bidders before the award (${andList(g.bidders.slice(0, 5))}${g.bidders.length > 5 ? " and others" : ""}): whoever wins will need ${e.need.what}.`;
     return l.precedents?.length ? `Sell to whoever wins it. The companies that won similar tenders are listed with the signal: they are the likely bidders.`
       : "Sell to whoever wins it: the bidders will need this to deliver.";
   }
@@ -191,8 +197,11 @@ export function oppBrief(l: OppLead, now: Date): string {
     "5. WHO TO REACH",
     ...(reachList(l.contact).length ? reachList(l.contact).map((p) => `- ${personText(p)}`) : ["nobody named yet"]),
     ...(reachText(l.companyReach) ? [`Company: ${reachText(l.companyReach)}`] : []),
-    ...((l.customers ?? []).some((c) => c.relation === "won_similar") ? ["", "Likely buyers (won similar tenders, not a claim they are bidding):",
-      ...(l.customers ?? []).filter((c) => c.relation === "won_similar").map((c) => `- ${c.name}${c.domain ? ` (${c.domain})` : ""}${c.people.length ? `: ${signalSideText(c.people)}` : ""}`)] : []),
+    ...(["winner", "bidder", "won_similar"] as const).flatMap((rel) => {
+      const cs = (l.customers ?? []).filter((c) => c.relation === rel && !(rel === "winner" && l.signalSide === "winner" && c.name === l.signalEntity));
+      const head = { winner: "The winners:", bidder: "The bidders, as the news named them:", won_similar: "Likely buyers (won similar tenders, not a claim they are bidding):" }[rel];
+      return cs.length ? ["", head, ...cs.map((c) => `- ${c.name}${c.domain ? ` (${c.domain})` : ""}${c.people.length ? `: ${signalSideText(c.people)}` : ""}`)] : [];
+    }),
     ...(l.signalContacts?.length && l.signalSide === "winner" ? ["", `At the winner, ${l.signalEntity}:`, ...l.signalContacts.map((p) => `- ${p.name}, ${p.role}${p.email ? ` · ${p.email.address} (verified)` : ""}${p.linkedin ? ` (${p.linkedin})` : ""}`)] : []),
     ...(l.signalContacts?.length && e0?.entityName && l.signalSide !== "winner" ? ["", `On the signal's side (${l.signalEntity ?? e0.entityName}${l.signalOwner?.department ? `, ${l.signalOwner.department}` : ""}${l.signalOwner?.location ? `, ${l.signalOwner.location}` : ""}):`,
       ...l.signalContacts.map((p) => `- ${p.name}, ${p.role}${p.email ? ` · ${p.email.address} (verified)` : ""}${p.linkedin ? ` (${p.linkedin})` : ""}`)] : []),
@@ -273,10 +282,15 @@ function signalPeopleBlock(l: OppLead): string[] {
 /** No winner yet: the companies that won similar tenders, with their people (pure). Likely bidders, never claimed to
  *  be bidding: a supplier pitches them before the award. */
 function customersBlock(l: OppLead): string[] {
-  const cs = (l.customers ?? []).filter((c) => c.relation === "won_similar");
-  if (!cs.length) return [];
-  return ["🎯 <b>Likely buyers: companies that won similar tenders</b>", "<i>they are the usual bidders; pitch them before the award</i>",
-    ...cs.flatMap((c) => [`• <b>${tgEsc(c.name)}</b>${c.domain ? ` · ${tgEsc(c.domain)}` : ""}`, ...c.people.map((p) => `   ${personTg(p, p.email ?? null)}`)])];
+  const bid = (l.customers ?? []).filter((c) => c.relation === "bidder"), sim = (l.customers ?? []).filter((c) => c.relation === "won_similar");
+  // more than one winner: the first with people is the signal side; the others are listed here
+  const win = (l.customers ?? []).filter((c) => c.relation === "winner" && c.name !== l.signalEntity);
+  const list = (cs: typeof sim) => cs.flatMap((c) => [`• <b>${tgEsc(c.name)}</b>${c.domain ? ` · ${tgEsc(c.domain)}` : ""}`, ...c.people.map((p) => `   ${personTg(p, p.email ?? null)}`)]);
+  if (win.length && l.signalSide === "winner") return ["🏆 <b>The other winners</b>", ...list(win)];
+  if (win.length) return ["🏆 <b>The winners</b>", ...list(win)];
+  if (bid.length) return ["🎯 <b>The bidders, as the news named them</b>", "<i>one of them wins it; pitch them before the award</i>", ...list(bid)];
+  if (!sim.length) return [];
+  return ["🎯 <b>Likely buyers: companies that won similar tenders</b>", "<i>they are the usual bidders; pitch them before the award</i>", ...list(sim)];
 }
 
 /** One lead as a Telegram message (pure; exported for tests): who can benefit and why, the play, the next step, the
@@ -406,7 +420,7 @@ export function awardMessage(a: PendingAward, sent: AwardSent[], people: SignalP
   return { text: [
     "🏆 <b>AWARDED</b>",
     `<b>${tgEsc(headline)}</b>`,
-    `Won by <b>${tgEsc(w.winner)}</b> · ${[w.outlet ?? hostOf(w.url), w.date].filter(Boolean).map((x) => tgEsc(String(x))).join(" · ")} · ${tgLink(w.url, "source")}`,
+    `Won by <b>${tgEsc(winnersText({ name: w.winner, others: w.others }))}</b> · ${[w.outlet ?? hostOf(w.url), w.date].filter(Boolean).map((x) => tgEsc(String(x))).join(" · ")} · ${tgLink(w.url, "source")}`,
     `<i>“${tgEsc(w.quote)}”</i>`,
     "",
     `📨 <b>You were sent this tender</b> (first on ${tgEsc(isoDay(first))}) for:`,

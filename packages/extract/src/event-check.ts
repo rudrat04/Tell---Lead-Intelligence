@@ -61,8 +61,11 @@ export interface GovFacts {
   tender: TenderCard | null;
   /** the officer the notice names for queries (name / title / email / phone as printed); never guessed */
   officer: { name: string; title: string; email: string; phone: string } | null;
-  /** the company the text says won or was awarded the work */
-  winner: { name: string; quote: string } | null;
+  /** the company the text says won or was awarded the work; `others` = more winners the same text names (a tender
+   *  split between several companies) */
+  winner: { name: string; quote: string; others?: string[] } | null;
+  /** the bidders the news named for this tender (the award watch, laid over the check; never from the model's guess) */
+  bidders?: string[];
 }
 export interface EventCheck {
   verdict: "ok" | "none" | "unclear";
@@ -133,8 +136,9 @@ export function eventCheckSchema(industries: IndustryRef[], groups: IndustryRef[
       },
       winner: {
         type: "object", additionalProperties: false, description: "the company the text says won, was awarded or emerged lowest bidder for this work; empty when none is named",
-        required: ["name", "quote"],
-        properties: { name: { type: "string" }, quote: { type: "string", description: "the sentence copied word for word that says it" } },
+        required: ["name", "others", "quote"],
+        properties: { name: { type: "string" }, others: { type: "array", items: { type: "string" }, description: "more winning companies the text names, each copied; empty when one won" },
+          quote: { type: "string", description: "the sentence copied word for word that says it" } },
       },
       reason: { type: "string", description: "one short line: why this is or isn't a buying opportunity for other companies" },
     },
@@ -169,7 +173,8 @@ Industries (ids): ${i.industries.map((x) => `${x.id} = ${x.label}`).join("; ")}$
 </data>`;
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/\s+/g, " ").trim().replace(/[.,;:]+$/, "");
+// (the rupee written "₹", "Rs", "Rs." or "INR" is one word: "Rs. 2,38,000" = "Rs 2,38,000"; digits still match exactly)
+const norm = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/₹\s*|\brs\.?\s*|\binr\s*/g, "rs ").replace(/\s+/g, " ").trim().replace(/[.,;:]+$/, "");
 /** is the quote really in the text (normalised, at least 12 characters)? */
 export const quoted = (q: unknown, text: string): q is string => typeof q === "string" && norm(q).length >= 12 && norm(text).includes(norm(q));
 
@@ -228,7 +233,8 @@ function govFacts(j: Record<string, unknown>, text: string, stage: Stage | null)
   // a person is a name, or a title with a way to reach it; a bare title ("Chief Engineer") alone says nothing new
   const hasOfficer = !!officer.name || (!!officer.title && !!(officer.email || officer.phone));
   const w = obj("winner"), wq = typeof w.quote === "string" ? w.quote.trim() : "", wn = keep(w.name, 120);
-  const winner = wn && quoted(wq, text) && norm(wq).includes(norm(wn)) ? { name: wn, quote: wq.slice(0, 300) } : null;
+  const others = (Array.isArray(w.others) ? w.others : []).map((x) => keep(x, 120)).filter((x) => x.length >= 3 && norm(x) !== norm(wn)).slice(0, 4);
+  const winner = wn && quoted(wq, text) && norm(wq).includes(norm(wn)) ? { name: wn, quote: wq.slice(0, 300), ...(others.length ? { others } : {}) } : null;
   const kind = typeof j.tender_kind === "string" ? j.tender_kind.replace(/[^\p{L}\p{N} /&-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80) : "";
   return { phase: govPhase(stage, !!winner, hasCard), kind, body: keep(j.body_name, 160), tender: hasCard ? card : null, officer: hasOfficer ? officer : null, winner };
 }

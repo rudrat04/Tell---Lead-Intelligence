@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateAward, namesTender, type AwardTender } from "./award-check.js";
+import { validateAward, validateBidders, namesTender, type AwardTender } from "./award-check.js";
 import type { PrecedentItem } from "./precedent.js";
 
 const t: AwardTender = { issuer: "Northwind State Power Corporation", kind: "battery energy storage build-own-operate", quantity: "250 MW/500 MWh", place: "India", bidDue: "2026-12-04" };
@@ -32,5 +32,19 @@ describe("award watch: has this tender been awarded?", () => {
     expect(namesTender("Fabrikam wins Northwind Transmission's battery storage tender", state)).toBe(false);
     expect(validateAward(reply(1, "Fabrikam Power", "Fabrikam Power wins Contoso Energy's 1 GWh battery storage tender"), { ...state, issuer: "Contoso" }, items)).toBeNull();
     expect(namesTender("Fabrikam wins Northwind's 250 MW battery storage tender", { ...state, quantity: "250 MW" })).toBe(true);
+  });
+});
+
+describe("award watch: several winners and the bidders", () => {
+  const split: PrecedentItem[] = [{ title: "Tailspin Renewables, Fabrikam Power win Northwind State Power's 250 MW/500 MWh storage tender", url: "https://news.example/split", postedAt: null }];
+  it("keeps every winner the result names, never one it doesn't", () => {
+    const raw = JSON.stringify({ found: true, item: 1, winner: "Tailspin Renewables", others: ["Fabrikam Power", "Contoso Energy"], quote: "Tailspin Renewables, Fabrikam Power win Northwind State Power's 250 MW/500 MWh storage tender", same_tender_reason: "r" });
+    expect(validateAward(raw, t, split)?.others).toEqual(["Fabrikam Power"]);
+  });
+  it("bidders: named in this tender's result, the body itself never one", () => {
+    const bids: PrecedentItem[] = [{ title: "Northwind State Power receives bids from Tailspin Renewables, Fabrikam Power and Contoso Energy for 250 MW/500 MWh storage", url: "https://news.example/bids", postedAt: null }];
+    const raw = (names: string[]) => JSON.stringify({ found: true, item: 1, names, quote: "receives bids from Tailspin Renewables, Fabrikam Power and Contoso Energy" });
+    expect(validateBidders(raw(["Tailspin Renewables", "Fabrikam Power", "Contoso Energy", "Northwind State Power", "Woodgrove Energy"]), t, bids)?.names).toEqual(["Tailspin Renewables", "Fabrikam Power", "Contoso Energy"]);
+    expect(validateBidders(raw(["Tailspin Renewables"]), { ...t, issuer: "Woodgrove State Power Corporation", quantity: "1 GWh" }, bids)).toBeNull();
   });
 });

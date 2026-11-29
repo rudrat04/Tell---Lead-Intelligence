@@ -89,7 +89,7 @@ export interface OppRunStats {
   /** the trades verified needs named this run, and how many are active (searched and matched) */
   trades?: { named: number; active: number; checks: number };
   /** the award watch: open tenders watched, searched this run, awards found, given up */
-  awards?: { watching: number; checked: number; found: number; expired: number };
+  awards?: { watching: number; checked: number; found: number; expired: number; bidders: number };
   /** event fact-checks made this run, and news / signal events dropped by the check, by reason */
   eventChecks?: number; eventDropped?: Partial<Record<Exclude<GateResult, { ok: true }>["why"], number>>;
 }

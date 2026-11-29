@@ -232,6 +232,13 @@
       "when": 1795963474575,
       "tag": "0032_award_watch",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1795964402185,
+      "tag": "0033_award_bidders",
+      "breakpoints": true
     }
   ]
 }

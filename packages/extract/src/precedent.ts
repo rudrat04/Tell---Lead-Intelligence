@@ -38,7 +38,7 @@ export function precedentSchema() {
             winner: { type: "string", description: "the winning company's name, copied from the result" },
             buyer: { type: "string", description: "the public body that awarded it, copied from the result; empty if not said" },
             quantity: { type: "string", description: "the size or capacity, copied; empty if not said" },
-            price: { type: "string", description: "the winning tariff, price or contract value with its unit, copied; empty if not said" },
+            price: { type: "string", description: "the winning tariff or price per unit with its unit (per MW per month, per kWh, per bed), copied; only when none is given, the contract value; never a revenue or turnover figure; empty if not said" },
             quote: { type: "string", description: "the words copied from the result that say who won" },
           },
         },

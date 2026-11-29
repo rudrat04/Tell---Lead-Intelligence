@@ -11,6 +11,7 @@
     "@tell/config": "workspace:*",
     "cheerio": "^1.2.0",
     "undici": "^8.12.4",
+    "unpdf": "^2.2.3",
     "zod": "^4.6.7"
   }
 }

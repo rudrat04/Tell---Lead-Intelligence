@@ -571,8 +571,11 @@ export const awardWatch = pgTable("award_watch", {
   quantity: text("quantity"),
   bidDue: text("bid_due"), // YYYY-MM-DD
   status: text("status").notNull().default("watching"), // watching | awarded | expired
-  /** { name, quote, url, outlet, date } */
+  /** { name, quote, url, outlet, date, others? } */
   winner: jsonb("winner"),
+  /** the bidders the news named ("bids received from ...", "technically qualified"): { names, quote, url } */
+  bidders: jsonb("bidders"),
+  bidderChecks: integer("bidder_checks").notNull().default(0),
   checks: integer("checks").notNull().default(0),
   firstSeenAt: ts("first_seen_at").notNull().defaultNow(),
   nextCheckAt: ts("next_check_at").notNull().defaultNow(),

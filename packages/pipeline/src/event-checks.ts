@@ -1,5 +1,5 @@
 import { toRegex, type Pack, type OpportunityDef, type Roster } from "@tell/config";
-import { readArticle } from "@tell/watchers";
+import { readArticle, readPdf } from "@tell/watchers";
 import { HaikuClient, checkEvent, stageRank, needsFor, pickNeed, tradeTerms, bidClosed, EVENT_CHECK_VERSION, EVENT_CHECK_FALLBACK_VERSION, type EventCheck, type GovFacts, type EventNeed, type LlmClient, type Stage, type IndustryRef } from "@tell/extract";
 import { getDb, eventChecks, awardWatch, inArray, and, eq, gte } from "@tell/db";
 import { neonUsage, type UsageStore } from "./usage.js";
@@ -15,7 +15,9 @@ import { tradeId, isTrade, supplierOverlap, tradeSupplier } from "./trades.js";
 
 export interface EventCheckDeps {
   llm?: LlmClient | null;
-  read?: (url: string) => Promise<{ text: string } | null>;
+  read?: (url: string) => Promise<{ text: string; pdfs?: string[] } | null>;
+  /** a tender notice PDF's text (watchers readPdf); null = off */
+  readPdf?: ((url: string) => Promise<{ text: string } | null>) | null;
   usage?: UsageStore;
 }
 export interface EventToCheck { url: string; quote: string; entityName: string; entityAbout?: string | null }
@@ -46,7 +48,10 @@ export async function eventChecksFor(evs: EventToCheck[], pack: Pack, opts: { no
     const left = cap - (await usage.spentToday("haiku_event"));
     llm = process.env.ANTHROPIC_API_KEY && left > 0.001 ? new HaikuClient({ capUsd: left }) : null;
   }
-  const read = opts.deps?.read ?? ((u: string) => readArticle(u));
+  // an event whose URL is the notice PDF itself is read as one
+  const read = opts.deps?.read ?? ((u: string) => (/\.pdf(\?|$)/i.test(u) ? readPdf(u) : readArticle(u)));
+  const pdf = opts.deps?.readPdf === undefined ? readPdf : opts.deps.readPdf;
+  let pdfsLeft = Number(process.env.PDF_PER_RUN ?? 10);
   const industries = industriesOf(pack), groups = groupsOf(pack);
   let made = 0, failed = 0, inRow = 0, lastError: string | null = null;
   const seen = new Set<string>();
@@ -55,7 +60,16 @@ export async function eventChecksFor(evs: EventToCheck[], pack: Pack, opts: { no
     if (checks.has(e.url) || seen.has(e.url)) continue;
     seen.add(e.url);
     if (!llm || made >= perRun) break;
-    const article = await read(e.url).catch(() => null);
+    const page: { text: string; pdfs?: string[] } | null = await read(e.url).catch(() => null);
+    // the tender notice the article links to (scope, EMD, eligibility, the officer): read with it, so its words count
+    // as the text the check quotes from; at most two links tried, PDF_PER_RUN (10) PDFs a run
+    let article = page;
+    if (page?.pdfs?.length && pdf) for (const u of page.pdfs.slice(0, 2)) {
+      if (pdfsLeft <= 0) break;
+      pdfsLeft--;
+      const d = await pdf(u).catch(() => null);
+      if (d) { article = { ...page, text: `${page.text}\n\nTender notice (PDF):\n${d.text}` }; break; }
+    }
     made++;
     const before = llm.spent ?? 0;
     const c = await checkEvent(llm, { headline: e.quote, entity: e.entityName, entityAbout: e.entityAbout ?? null, article: article?.text ?? null, industries, groups })
@@ -74,9 +88,12 @@ export async function eventChecksFor(evs: EventToCheck[], pack: Pack, opts: { no
   for (const [url, c] of stale) if (!checks.has(url)) checks.set(url, c);
   // an award the watch found after the check (pipeline/award-watch.ts) stands on every later read and re-check
   const govUrls = [...checks].filter(([, c]) => c.gov && !c.gov.winner).map(([u]) => u);
-  for (let i = 0; i < govUrls.length; i += 500) for (const w of await db.select({ url: awardWatch.url, winner: awardWatch.winner }).from(awardWatch).where(and(inArray(awardWatch.url, govUrls.slice(i, i + 500)), eq(awardWatch.status, "awarded")))) {
-    const c = checks.get(w.url), win = w.winner as { winner: string; quote: string } | null;
-    if (c?.gov && win) checks.set(w.url, { ...c, gov: { ...c.gov, phase: "awarded", winner: { name: win.winner, quote: win.quote } } });
+  // (and the bidders the news named, while no winner is known)
+  for (let i = 0; i < govUrls.length; i += 500) for (const w of await db.select({ url: awardWatch.url, status: awardWatch.status, winner: awardWatch.winner, bidders: awardWatch.bidders }).from(awardWatch).where(inArray(awardWatch.url, govUrls.slice(i, i + 500)))) {
+    const c = checks.get(w.url), win = w.winner as { winner: string; quote: string; others?: string[] } | null, bid = w.bidders as { names: string[] } | null;
+    if (!c?.gov) continue;
+    if (w.status === "awarded" && win) checks.set(w.url, { ...c, gov: { ...c.gov, phase: "awarded", winner: { name: win.winner, quote: win.quote, ...(win.others?.length ? { others: win.others } : {}) } } });
+    else if (bid?.names?.length) checks.set(w.url, { ...c, gov: { ...c.gov, bidders: bid.names } });
   }
   if (lastError && process.env.TELL_DEBUG_EVENTS) console.error(`event check failed: ${lastError}`);
   return { checks, made, failed };

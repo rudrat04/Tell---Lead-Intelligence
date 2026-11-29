@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { loadFixturePack } from "@tell/config";
 import type { OppLead } from "@tell/pipeline";
-import { oppMessage, oppSheetRow, oppBrief, draftText, oppContext, bySignal, signalMessage, otherSignalsTg, earlierLine, tenderLines, roleLine, precedentText, awardMessage } from "./opportunities.js";
+import { oppMessage, oppSheetRow, oppBrief, draftText, oppContext, bySignal, signalMessage, otherSignalsTg, earlierLine, tenderLines, roleLine, precedentText, awardMessage, winnersText } from "./opportunities.js";
 import type { GovFacts } from "@tell/extract";
 
 const NOW = new Date("2026-11-21T00:00:00Z");
@@ -239,5 +239,22 @@ describe("public tenders: who a supplier sells to", () => {
     expect(t).toContain("Fabrikam Batteries · <b>sell to the winner now</b>");
     expect(t).toContain("Contoso Projects · <i>bidding is over</i>");
     expect(t).toContain("Who to reach at Tailspin Energy</b>");
+  });
+});
+
+describe("public tenders: several winners, the bidders", () => {
+  const need = { what: "battery storage systems", supplier: "integrator", industry: "manufacturing", quote: "q", role: "via_winner" as const };
+  const gov: GovFacts = { phase: "open", kind: "battery energy storage", winner: null, officer: null, tender: null, bidders: ["Tailspin Renewables", "Fabrikam Power"] };
+  const l: OppLead = { ...lead, opportunity: { ...lead.opportunity, id: "in_sig_tenders", kind: "news" },
+    events: [{ ...lead.events[0]!, quote: "Northwind Power invites bids for battery storage (Example News)", url: "https://news.example/t", entityName: "Northwind State Power", stage: "buying", need, gov }],
+    customers: [{ name: "Tailspin Renewables", relation: "bidder", people: [] }, { name: "Fabrikam Power", relation: "bidder", people: [] }] };
+  it("names every winner", () => {
+    expect(winnersText({ name: "A", others: ["B", "C"] })).toBe("A, B and C");
+    expect(roleLine({ ...l, events: [{ ...l.events[0]!, gov: { ...gov, winner: { name: "A", quote: "q", others: ["B"] } } }] }, NOW)).toBe("Sell to the winners, A and B: they now have to buy battery storage systems.");
+  });
+  it("before the award, the bidders the news named are the buyers to pitch", () => {
+    expect(roleLine(l, NOW)).toContain("Sell to the bidders before the award (Tailspin Renewables and Fabrikam Power)");
+    expect(signalMessage([l], NOW).text).toContain("The bidders, as the news named them</b>");
+    expect(oppBrief(l, NOW)).toContain("Bidders (as reported): Tailspin Renewables, Fabrikam Power");
   });
 });
