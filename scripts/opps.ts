@@ -8,6 +8,8 @@
  *   pnpm opps --test             sends to Telegram with [TEST], no buttons, records nothing
  *   pnpm opps --force            re-read rosters and events now (they normally refresh every refresh_days)
  *   pnpm opps import <roster> <file.csv>   your own list into a roster (name, website, region, description; local only)
+ *   pnpm opps tenders <file.csv> [--region India]   your tender export (GeM, CPPP, state portals, tender services) as
+ *                                signals: each tender reaches the businesses that can bid on it or sell to the winner (local only)
  * Prints counts only (Actions logs are public).
  */
 import "dotenv/config";
@@ -25,6 +27,16 @@ if (args[0] === "import") {
   if (!r || !file) { console.error(`usage: pnpm opps import <roster> <file.csv> (rosters: ${Object.keys(p.opportunities.rosters).join(", ")})`); process.exit(1); }
   const res = await importRoster(roster!, r, parseCsv(readFileSync(file, "utf8")));
   console.log(`imported ${res.members} companies into ${roster} (${res.skipped} rows without a name or website); they resolve on the next pnpm opps`);
+  process.exit(0);
+}
+if (args[0] === "tenders") {
+  if (process.env.CI) { console.error("opps tenders is local only (your exports never go through CI)"); process.exit(1); }
+  const file = args[1], ri = args.indexOf("--region");
+  if (!file) { console.error("usage: pnpm opps tenders <file.csv> [--region India]"); process.exit(1); }
+  const { readFileSync } = await import("node:fs");
+  const { importTenders, parseCsv } = await import("@tell/pipeline");
+  const res = await importTenders(parseCsv(readFileSync(file, "utf8")), { region: ri > 0 ? args[ri + 1] ?? "India" : "India" });
+  console.log(`imported ${res.imported} tenders (${res.skipped} rows without a title, ${res.closed} closed over 30 days ago); the next pnpm opps fact-checks them and sends the businesses that can act on them`);
   process.exit(0);
 }
 const has = (f: string) => args.includes(f);

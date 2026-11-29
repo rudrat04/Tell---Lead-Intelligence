@@ -1,5 +1,5 @@
 import type { Pack } from "@tell/config";
-import { collectOpportunities, rankOpportunityLeads, reachText, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, pendingAwards, markAwardNotified, peopleAt, type OppLead, type OppRunStats, type PendingAward } from "@tell/pipeline";
+import { collectOpportunities, rankOpportunityLeads, reachText, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, pendingAwards, markAwardNotified, peopleAt, withTenderImports, type OppLead, type OppRunStats, type PendingAward } from "@tell/pipeline";
 import { entityKey } from "@tell/intel";
 import { WriterClient, HaikuClient, writerEffort, writeOpportunityDraft, type OppDraftInput, type LlmClient, type GovFacts, type Precedent } from "@tell/extract";
 import { firstName, type Contact } from "@tell/people";
@@ -462,7 +462,7 @@ export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean;
     if (prior?.status === "ok" && !opts.again) return { status: "skipped", reason: `already sent today (${key})`, leads: 0 };
   }
   // (the collection hands back the pack with today's trades in it; never spread into the counts: CI logs are public)
-  const { pack: withT, ...collected } = opts.skipCollect ? { pack: withTrades(pack, await activeTrades(pack, now)) } : await collectOpportunities(pack, { now, only: opts.only, force: opts.force });
+  const { pack: withT, ...collected } = opts.skipCollect ? { pack: withTrades(withTenderImports(pack), await activeTrades(pack, now)) } : await collectOpportunities(pack, { now, only: opts.only, force: opts.force });
   if (opts.only) return { status: "dry", ...collected, leads: 0 };
   const ranked = await rankOpportunityLeads(withT, { now, write: !opts.dryRun });
   const base = { ...collected, ...ranked.stats, leads: ranked.leads.length };

@@ -25,7 +25,9 @@ export interface EventCheckDeps {
   second?: ((t: { url: string; body: string; region: string | null; gov: GovFacts }) => Promise<{ url: string; text: string } | null>) | null;
   usage?: UsageStore;
 }
-export interface EventToCheck { url: string; quote: string; entityName: string; entityAbout?: string | null }
+export interface EventToCheck { url: string; quote: string; entityName: string; entityAbout?: string | null;
+  /** the event's own text (an imported tender row): read instead of fetching the URL */
+  text?: string | null }
 
 /** supplier groups a need can name: the rosters of companies that sell things (company search, imports) */
 export const groupsOf = (pack: Pack): IndustryRef[] => Object.entries(pack.opportunities.rosters).filter(([, r]) => r.kind !== "usaspending_awardees").map(([id, r]) => ({ id, label: r.label }));
@@ -68,7 +70,7 @@ export async function eventChecksFor(evs: EventToCheck[], pack: Pack, opts: { no
     if (checks.has(e.url) || seen.has(e.url)) continue;
     seen.add(e.url);
     if (!llm || made >= perRun) break;
-    const page: { text: string; pdfs?: string[] } | null = await read(e.url).catch(() => null);
+    const page: { text: string; pdfs?: string[] } | null = e.text ? { text: e.text } : await read(e.url).catch(() => null);
     // the tender notice the article links to (scope, EMD, eligibility, the officer): read with it, so its words count
     // as the text the check quotes from; at most two links tried, PDF_PER_RUN (10) PDFs a run
     let article = page, withPdf = false;

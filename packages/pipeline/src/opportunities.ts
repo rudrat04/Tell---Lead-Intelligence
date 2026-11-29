@@ -29,6 +29,7 @@ import { eventChecksFor, gateEvent, type EventCheckDeps, type EventToCheck, type
 import type { EventCheck, SignalOwners, LeadExplain, GovFacts, Precedent } from "@tell/extract";
 import { precedentsFor, precedentsForEvent, type PrecedentDeps } from "./precedents.js";
 import { watchTenders, tendersToWatch, runAwardWatch, type AwardWatchDeps } from "./award-watch.js";
+import { withTenderImports } from "./tender-import.js";
 import { explainLead } from "@tell/extract";
 import { eventChecks, gte } from "@tell/db";
 import { tradeId, isTrade, tradesFrom, upsertTrades, activeTrades, withTrades } from "./trades.js";
@@ -107,7 +108,9 @@ export interface OppLead {
     /** where the event was found (the news search's country, the signalling company's region) */
     region?: string | null;
     /** a public body's notice facts (phase, tender card, officer, winner), from the fact-check */
-    gov?: GovFacts | null }[];
+    gov?: GovFacts | null;
+    /** the event's own text when it has one (an imported tender row): the fact-check reads it, no page is fetched */
+    text?: string | null }[];
   /** public tenders: who won this kind of work before (pipeline/precedents.ts), the event's own report left out */
   precedents?: Precedent[];
   /** public tenders sold through the winner: the winner or companies that won similar tenders, with their people */
@@ -652,9 +655,9 @@ export async function rankOpportunityLeads(pack: Pack, opts: { now?: Date; write
         account: { id: a.id, domain: a.domain, name: a.name, description: a.description, region: a.region, sizeBand: a.sizeBand, segment: a.segment },
         opportunity: { id: oid, kind: op.kind, label: op.label, angle: op.angle, follow: op.follow, buyers: op.buyers }, score: s, facts, evidence: facts.evidence ?? [], contact: null,
         events: list.map((r) => {
-          const f = (r.facts ?? {}) as { agency?: string; naics?: string; setAside?: string | null; strength?: number; region?: string | null };
+          const f = (r.facts ?? {}) as { agency?: string; naics?: string; setAside?: string | null; strength?: number; region?: string | null; text?: string | null };
           return { id: r.eventId, quote: r.quote, url: r.url, amount: r.amount ?? 0, endDate: new Date(r.eventDate!), agency: f.agency ?? "", naics: f.naics ?? "", setAside: f.setAside ?? null,
-            strength: f.strength, entityName: r.entityName === "?" ? "" : r.entityName, fit: r.fit, reasons: (r.reasons as string[]) ?? [], firstSeenAt: new Date(r.firstSeenAt), region: f.region ?? null };
+            strength: f.strength, entityName: r.entityName === "?" ? "" : r.entityName, fit: r.fit, reasons: (r.reasons as string[]) ?? [], firstSeenAt: new Date(r.firstSeenAt), region: f.region ?? null, ...(f.text ? { text: f.text } : {}) };
         }).sort((x, y) => matchValue(asScored(op, { ...y, date: y.endDate, facts: y }, facts)) - matchValue(asScored(op, { ...x, date: x.endDate, facts: x }, facts))),
       });
     }
@@ -784,7 +787,7 @@ export async function gateLeads(cands: OppLead[], pack: Pack, opts: { now: Date;
   const toCheck: EventToCheck[] = [];
   // every candidate's top events, strongest lead first: many companies share one event, so the run's new checks
   // (EVENT_CHECKS_PER_RUN) go to distinct articles down the list, never to the same few
-  for (const c of cands) if (general(c)) for (const e of c.events.slice(0, EVENTS_GATED)) toCheck.push({ url: e.url, quote: e.quote, entityName: e.entityName });
+  for (const c of cands) if (general(c)) for (const e of c.events.slice(0, EVENTS_GATED)) toCheck.push({ url: e.url, quote: e.quote, entityName: e.entityName, ...(e.text ? { text: e.text } : {}) });
   const { checks, made } = await eventChecksFor(toCheck, pack, { now: opts.now, write: opts.write, ...(opts.deps ? { deps: opts.deps } : {}) });
   const dropped: NonNullable<OppRunStats["eventDropped"]> = {};
   const out: OppLead[] = [];
@@ -945,7 +948,7 @@ export function nearestEnd(l: Pick<OppLead, "events">, now: Date): { days: numbe
 export { timingFor };
 
 /** Live news / signal events of the opportunities in scope, newest first (the ones the fact-check reads). */
-async function liveGeneralEvents(pack: Pack, now: Date): Promise<{ url: string; quote: string; entityName: string; region: string | null }[]> {
+async function liveGeneralEvents(pack: Pack, now: Date): Promise<{ url: string; quote: string; entityName: string; region: string | null; text?: string | null }[]> {
   const cfg = pack.opportunities;
   const src = Object.entries(cfg.opportunities).filter(([id, op]) => op.kind !== "usaspending_expiring" && !op.events_from
     && (oppInScope(op, pack) || Object.entries(cfg.opportunities).some(([x, y]) => oppInScope(y, pack) && eventsOpp(x, y) === id)));
@@ -954,7 +957,7 @@ async function liveGeneralEvents(pack: Pack, now: Date): Promise<{ url: string; 
   const rows = await getDb().select().from(marketEvents).where(inArray(marketEvents.opportunity, src.map(([id]) => id))).orderBy(sql`${marketEvents.eventDate} desc nulls last`);
   const seen = new Set<string>();
   return rows.filter((r) => !seen.has(r.url) && !!seen.add(r.url) && isLive(ops.get(r.opportunity)!, r, cfg.window_days, now) && r.entityName !== "?")
-    .map((r) => ({ url: r.url, quote: r.quote, entityName: r.entityName, region: ((r.facts ?? {}) as { region?: string | null }).region ?? null }));
+    .map((r) => { const f = (r.facts ?? {}) as { region?: string | null; text?: string | null }; return { url: r.url, quote: r.quote, entityName: r.entityName, region: f.region ?? null, text: f.text ?? null }; });
 }
 
 /**
@@ -962,7 +965,9 @@ async function liveGeneralEvents(pack: Pack, now: Date): Promise<{ url: string; 
  * verified needs name trades: pipeline/trades.ts), the trades' own company searches and resolution, then matches.
  * Returns the pack with the active trades in it: ranking needs the same rosters and opportunities.
  */
-export async function collectOpportunities(pack0: Pack, opts: { now?: Date; fetch?: Fetch; only?: "roster" | "events" | "match"; force?: boolean; events?: EventCheckDeps; awards?: AwardWatchDeps } = {}): Promise<Pick<OppRunStats, "rosters" | "events" | "matches" | "trades" | "awards"> & { pack: Pack }> {
+export async function collectOpportunities(pack00: Pack, opts: { now?: Date; fetch?: Fetch; only?: "roster" | "events" | "match"; force?: boolean; events?: EventCheckDeps; awards?: AwardWatchDeps } = {}): Promise<Pick<OppRunStats, "rosters" | "events" | "matches" | "trades" | "awards"> & { pack: Pack }> {
+  // (your imported tenders are an opportunity of their own: pipeline/tender-import.ts)
+  const pack0 = withTenderImports(pack00);
   const now = opts.now ?? new Date(), cfg0 = pack0.opportunities, scope = pack0.meta.regions;
   const out: Pick<OppRunStats, "rosters" | "events" | "matches" | "trades" | "awards"> = { rosters: {}, events: {}, matches: 0 };
   const refresh = async (p: Pack, rosters: [string, Roster][]) => {

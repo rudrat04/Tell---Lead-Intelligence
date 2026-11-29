@@ -6,6 +6,8 @@
  *   pnpm niche drain                                  (every tick: look up queued companies within the daily budget)
  *   pnpm niche dmf <dmf-list.csv>                     (FDA's DMF list saved as CSV x the shortage list; local only)
  *   pnpm niche import <file.csv> [--region India] [--segment pharma]   (local only: your own exports, e.g. GeM / RERA / customs)
+ *   pnpm niche tenders <file.csv> [--region India]   tender exports: same as pnpm opps tenders (the tender is the signal,
+ *                                the businesses that can bid or sell to the winner are the leads; the issuing body never is)
  */
 import "dotenv/config";
 import { readFileSync } from "node:fs";
@@ -53,6 +55,15 @@ if (cmd === "dmf") {
   const recs = dmfRecords(parseCsv(readFileSync(file, "utf8")), await fetchShortages(), new Date());
   const r = await persistNicheRecords(recs, { pack }, { source: "fda_dmf", records: 0, companies: 0, looked: 0, resolved: 0, accountsNew: 0, signals: 0, noMatch: 0, notRegion: 0, filtered: 0, badSite: 0, capped: 0, errors: 0 });
   console.log(`${line(r)} (capped names are queued: pnpm niche drain)`);
+  process.exit(0);
+}
+if (cmd === "tenders") {
+  if (process.env.CI) { console.error("niche tenders is local only (your exports never go through CI)"); process.exit(1); }
+  const ri = process.argv.indexOf("--region");
+  if (!file) { console.error("usage: pnpm niche tenders <file.csv> [--region India]"); process.exit(1); }
+  const { importTenders, parseCsv } = await import("@tell/pipeline");
+  const res = await importTenders(parseCsv(readFileSync(file, "utf8")), { region: ri > 0 ? process.argv[ri + 1] ?? "India" : "India" });
+  console.log(`imported ${res.imported} tenders (${res.skipped} rows without a title, ${res.closed} closed over 30 days ago); the next pnpm opps sends the businesses that can act on them`);
   process.exit(0);
 }
 if (cmd === "import") {
