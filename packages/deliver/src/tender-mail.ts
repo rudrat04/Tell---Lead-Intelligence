@@ -1,6 +1,6 @@
 import type { Pack } from "@tell/config";
 import { HaikuClient, readTenderMail, type LlmClient } from "@tell/extract";
-import { storeTenders, tenderFrom, neonUsage, type TenderRow, type UsageStore } from "@tell/pipeline";
+import { storeTenders, tenderFrom, tenderRows, sheetRecords, parseCsv, neonUsage, type TenderRow, type UsageStore } from "@tell/pipeline";
 import { getDb, companySeeds, and, eq, inArray } from "@tell/db";
 import { googleAccessToken } from "./gmail.js";
 import type { GmailMessage } from "./bounces.js";
@@ -10,16 +10,23 @@ import type { GmailMessage } from "./bounces.js";
  * program, but they and the tender services email the tenders that match the keywords you set. Every day, before the
  * opportunity digest, the mails matching TENDER_MAIL_QUERY (default: tender / bid / RFP words in the subject, or from a
  * government portal, last 4 days, never your own) are read once each (gmail.readonly, the same token as the bounce
- * reader), Haiku lists the tenders each one carries, every value held to the mail's words (extract/tender-mail.ts), and
+ * reader), a spreadsheet attachment (.xlsx / .csv, BidEasy's daily sheet) is read by column like an export, otherwise
+ * Haiku lists the tenders the mail carries, every value held to the mail's words (extract/tender-mail.ts), and
  * they are stored like an imported export (pipeline/tender-import.ts `storeTenders`): each tender is a signal for the
  * businesses that can bid on it or sell to the winner. Only the tender's own lines are kept, never the mail. Caps:
  * TENDER_MAIL_PER_RUN (20) mails, TENDER_MAIL_DAILY_CAP_USD (0.03, usage_daily "haiku_tender_mail"). Counts only.
  */
 
-const DEFAULT_QUERY = "newer_than:4d -from:me (subject:(tender OR tenders OR bid OR bids OR RFP OR RFQ OR EOI OR NIT OR \"bid alert\") OR from:(gem.gov.in OR eprocure.gov.in OR nic.in))";
+const DEFAULT_QUERY = "newer_than:4d -from:me (subject:(tender OR tenders OR bid OR bids OR RFP OR RFQ OR EOI OR NIT OR \"bid alert\") OR from:(gem.gov.in OR eprocure.gov.in OR nic.in OR bideasy.co.in OR infralens.in OR wootenders.com))";
+/** spreadsheet attachments read (BidEasy sends its tenders as .xlsx), at most this size */
+const ATTACH_MAX_BYTES = 5_000_000;
 const SEEN = "tender_mail";
 
-interface Part { mimeType?: string; headers?: { name: string; value: string }[]; body?: { data?: string }; parts?: Part[] }
+interface Part { mimeType?: string; filename?: string; headers?: { name: string; value: string }[]; body?: { data?: string; attachmentId?: string; size?: number }; parts?: Part[] }
+/** a mail's attachment, downloaded: its file name and bytes */
+export interface MailFile { name: string; data: Buffer }
+/** spreadsheet attachments of a mail, by file name (pure; exported for tests) */
+export const sheetParts = (m: GmailMessage) => walk(m.payload as Part | undefined).filter((p) => p.body?.attachmentId && /\.(xlsx|csv)$/i.test(p.filename ?? "") && (p.body.size ?? 0) <= ATTACH_MAX_BYTES);
 const decode = (d?: string) => (d ? Buffer.from(d.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8") : "");
 const walk = (p: Part | undefined, out: Part[] = []): Part[] => { if (p) { out.push(p); for (const c of p.parts ?? []) walk(c, out); } return out; };
 const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " ", "#39": "'", rsquo: "'", lsquo: "'", ndash: "-", mdash: "-", rupee: "₹" };
@@ -44,14 +51,21 @@ export function mailText(m: GmailMessage): { subject: string; text: string } {
   return { subject, text: text.replace(/\r/g, "").slice(0, 15_000) };
 }
 
+/** An attachment's rows as records by header: .xlsx (the first sheet) or .csv. */
+export async function fileRecords(f: MailFile): Promise<Record<string, string>[]> {
+  if (/\.csv$/i.test(f.name)) return parseCsv(f.data.toString("utf8"));
+  const { readSheet } = await import("read-excel-file/node");
+  return sheetRecords((await readSheet(f.data)) as unknown[][]);
+}
+
 export interface TenderMailDeps {
   llm?: (LlmClient & { spent?: number }) | null;
   usage?: UsageStore;
   /** the mails to read (tests); default = Gmail */
-  mails?: () => Promise<{ id: string; message: GmailMessage }[] | { skipped: string }>;
+  mails?: () => Promise<{ id: string; message: GmailMessage; files?: MailFile[] }[] | { skipped: string }>;
 }
 
-async function gmailMails(query: string, max: number): Promise<{ id: string; message: GmailMessage }[] | { skipped: string }> {
+async function gmailMails(query: string, max: number): Promise<{ id: string; message: GmailMessage; files?: MailFile[] }[] | { skipped: string }> {
   let token: string;
   try { token = await googleAccessToken(); } catch (e) { return { skipped: (e as Error).message.slice(0, 120) }; }
   const api = (path: string) => fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
@@ -61,11 +75,17 @@ async function gmailMails(query: string, max: number): Promise<{ id: string; mes
   const ids = ((await list.json()) as { messages?: { id: string }[] }).messages ?? [];
   // each mail once: the ones already read are skipped before they are fetched
   const seen = new Set(ids.length ? (await getDb().select({ id: companySeeds.sourceId }).from(companySeeds).where(and(eq(companySeeds.source, SEEN), inArray(companySeeds.sourceId, ids.map((i) => i.id))))).map((r) => r.id) : []);
-  const out: { id: string; message: GmailMessage }[] = [];
+  const out: { id: string; message: GmailMessage; files?: MailFile[] }[] = [];
   for (const { id } of ids) {
     if (seen.has(id) || out.length >= max) continue;
     const res = await api(`messages/${id}?format=full`);
-    if (res.ok) out.push({ id, message: (await res.json()) as GmailMessage });
+    if (!res.ok) continue;
+    const message = (await res.json()) as GmailMessage, files: MailFile[] = [];
+    for (const p of sheetParts(message)) {
+      const a = await api(`messages/${id}/attachments/${p.body!.attachmentId}`);
+      if (a.ok) files.push({ name: p.filename!, data: Buffer.from(((await a.json()) as { data?: string }).data?.replace(/-/g, "+").replace(/_/g, "/") ?? "", "base64") });
+    }
+    out.push({ id, message, files });
   }
   return out;
 }
@@ -83,15 +103,20 @@ export async function runTenderMail(pack: Pack, opts: { now?: Date; write?: bool
   // tenders are in the pack's first working region unless it has none (India for an India-first pack)
   const region = pack.meta.regions[0] ?? "India";
   let mails = 0, stored = 0;
-  for (const { id, message } of got) {
-    const { subject, text } = mailText(message);
-    const before = llm.spent ?? 0;
-    const rows = await readTenderMail(llm, subject, text).catch(() => null);
-    if (llm.spent != null) await usage.addSpend("haiku_tender_mail", llm.spent - before, capUsd);
-    if (!rows) continue; // a failed read is tried again next run
+  for (const { id, message, files } of got) {
+    // a spreadsheet attachment is the tender list itself (BidEasy's daily .xlsx): its rows are read by column, no AI
+    let tenders: TenderRow[] = [];
+    for (const f of files ?? []) tenders.push(...tenderRows(await fileRecords(f).catch(() => []), now).tenders);
+    if (!tenders.length) {
+      const { subject, text } = mailText(message);
+      const before = llm.spent ?? 0;
+      const rows = await readTenderMail(llm, subject, text).catch(() => null);
+      if (llm.spent != null) await usage.addSpend("haiku_tender_mail", llm.spent - before, capUsd);
+      if (!rows) continue; // a failed read is tried again next run
+      tenders = rows.map((r) => tenderFrom({ id: r.id, title: r.title, org: r.org, quantity: r.quantity, bidEnd: r.bidEnd, published: r.published, emd: r.emd, value: r.value, location: r.location, url: r.url }, now))
+        .filter((t): t is TenderRow => !!t);
+    }
     mails++;
-    const tenders = rows.map((r) => tenderFrom({ id: r.id, title: r.title, org: r.org, quantity: r.quantity, bidEnd: r.bidEnd, published: r.published, emd: r.emd, value: r.value, location: r.location, url: r.url }, now))
-      .filter((t): t is TenderRow => !!t);
     if (opts.write !== false) {
       stored += await storeTenders(tenders, { region, now, via: "email" });
       await getDb().insert(companySeeds).values({ source: SEEN, sourceId: id, domain: null, fitPass: tenders.length > 0, reason: `${tenders.length} tenders`, siteCheckedAt: now, updatedAt: now })

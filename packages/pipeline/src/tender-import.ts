@@ -19,9 +19,9 @@ export const CLOSED_GRACE_DAYS = 30;
 
 /** header names (lowercase, words joined by _) for each field, most specific first */
 const COLUMNS = {
-  id: ["bid_number", "bid_no", "tender_id", "tender_no", "tender_number", "tender_reference_number", "reference_no", "ref_no", "nit_no", "rfp_no"],
+  id: ["bid_number", "bid_no", "tender_id", "tender_no", "tender_number", "tender_reference_number", "tender_reference", "reference", "reference_no", "ref_no", "nit_no", "rfp_no"],
   title: ["tender_title", "title", "items", "item", "item_description", "item_category", "tender_brief", "brief", "description", "work_description", "name_of_work", "subject"],
-  org: ["organisation", "organization", "organisation_name", "organization_name", "buyer_organisation", "department", "department_name", "department_name_and_address", "organisation_chain", "buyer", "authority", "tendering_authority", "ministry"],
+  org: ["organisation", "organization", "issuing_organisation", "issuing_organization", "issuing_authority", "organisation_name", "organization_name", "buyer_organisation", "department", "department_name", "department_name_and_address", "organisation_chain", "buyer", "authority", "tendering_authority", "ministry"],
   quantity: ["quantity", "total_quantity", "qty", "capacity", "size"],
   bidEnd: ["bid_submission_closing_date", "bid_end_date", "end_date", "closing_date", "bid_closing_date", "last_date", "due_date", "submission_date", "bid_due_date"],
   published: ["e_published_date", "published_date", "publish_date", "start_date", "bid_start_date", "tender_date", "date"],
@@ -37,6 +37,17 @@ type Field = keyof typeof COLUMNS;
 export interface TenderRow { key: string; title: string; org: string; fields: Partial<Record<Field, string>>; bidEndDay: string | null; publishedDay: string | null; url: string | null }
 
 const normKey = (k: string) => k.replace(/^﻿/, "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+
+/** A spreadsheet's rows (arrays of cells) as records by header (pure; exported for tests): the header is the first row
+ *  with 3+ filled cells that names a title or tender column; dates become YYYY-MM-DD, numbers plain text. */
+export function sheetRecords(rows: unknown[][]): Record<string, string>[] {
+  const cell = (v: unknown) => (v instanceof Date ? (Number.isNaN(v.getTime()) ? "" : v.toISOString().slice(0, 10)) : v == null ? "" : String(v).trim());
+  const known = new Set<string>([...COLUMNS.title, ...COLUMNS.id]);
+  const h = rows.findIndex((r) => r.filter((c) => cell(c)).length >= 3 && r.some((c) => known.has(normKey(cell(c)))));
+  if (h < 0) return [];
+  const head = rows[h]!.map((c) => cell(c));
+  return rows.slice(h + 1).filter((r) => r.some((c) => cell(c))).map((r) => Object.fromEntries(head.map((k, i) => [k, cell(r[i])]).filter(([k]) => k)));
+}
 
 /** Rows of an export as tenders (pure; exported for tests): columns found by header name, one tender per id (or per
  *  title + body), rows without a title, and tenders closed more than CLOSED_GRACE_DAYS ago, skipped. */
