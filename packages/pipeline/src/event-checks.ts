@@ -4,6 +4,7 @@ import { HaikuClient, checkEvent, stageRank, needsFor, pickNeed, tradeTerms, bid
 import { getDb, eventChecks, awardWatch, inArray, and, eq, gte } from "@tell/db";
 import { neonUsage, type UsageStore } from "./usage.js";
 import { tradeId, isTrade, supplierOverlap, tradeSupplier } from "./trades.js";
+import { findNoticePdf, thinCard } from "./notice-pdf.js";
 
 /**
  * The fact-check of each news / signal event (extract/event-check.ts), done once per URL and cached in event_checks:
@@ -18,6 +19,8 @@ export interface EventCheckDeps {
   read?: (url: string) => Promise<{ text: string; pdfs?: string[] } | null>;
   /** a tender notice PDF's text (watchers readPdf); null = off */
   readPdf?: ((url: string) => Promise<{ text: string } | null>) | null;
+  /** the notice from the public body's own site (pipeline/notice-pdf.ts findNoticePdf); null = off */
+  notice?: ((t: { body: string; region: string | null; gov: GovFacts }) => Promise<{ url: string; text: string } | null>) | null;
   usage?: UsageStore;
 }
 export interface EventToCheck { url: string; quote: string; entityName: string; entityAbout?: string | null }
@@ -51,7 +54,8 @@ export async function eventChecksFor(evs: EventToCheck[], pack: Pack, opts: { no
   // an event whose URL is the notice PDF itself is read as one
   const read = opts.deps?.read ?? ((u: string) => (/\.pdf(\?|$)/i.test(u) ? readPdf(u) : readArticle(u)));
   const pdf = opts.deps?.readPdf === undefined ? readPdf : opts.deps.readPdf;
-  let pdfsLeft = Number(process.env.PDF_PER_RUN ?? 10);
+  let pdfsLeft = Number(process.env.PDF_PER_RUN ?? 10), authorityLeft = Number(process.env.AUTHORITY_PDF_PER_RUN ?? 5);
+  const notice = opts.deps?.notice === undefined ? (t: { body: string; region: string | null; gov: GovFacts }) => findNoticePdf(t, opts.now, { usage }) : opts.deps.notice;
   const industries = industriesOf(pack), groups = groupsOf(pack);
   let made = 0, failed = 0, inRow = 0, lastError: string | null = null;
   const seen = new Set<string>();
@@ -63,17 +67,27 @@ export async function eventChecksFor(evs: EventToCheck[], pack: Pack, opts: { no
     const page: { text: string; pdfs?: string[] } | null = await read(e.url).catch(() => null);
     // the tender notice the article links to (scope, EMD, eligibility, the officer): read with it, so its words count
     // as the text the check quotes from; at most two links tried, PDF_PER_RUN (10) PDFs a run
-    let article = page;
+    let article = page, withPdf = false;
     if (page?.pdfs?.length && pdf) for (const u of page.pdfs.slice(0, 2)) {
       if (pdfsLeft <= 0) break;
       pdfsLeft--;
       const d = await pdf(u).catch(() => null);
-      if (d) { article = { ...page, text: `${page.text}\n\nTender notice (PDF):\n${d.text}` }; break; }
+      if (d) { article = { ...page, text: `${page.text}\n\nTender notice (PDF):\n${d.text}` }; withPdf = true; break; }
     }
     made++;
     const before = llm.spent ?? 0;
-    const c = await checkEvent(llm, { headline: e.quote, entity: e.entityName, entityAbout: e.entityAbout ?? null, article: article?.text ?? null, industries, groups })
+    let c = await checkEvent(llm, { headline: e.quote, entity: e.entityName, entityAbout: e.entityAbout ?? null, article: article?.text ?? null, industries, groups })
       .catch((err: Error) => { lastError = err.message.slice(0, 200); return null; });
+    // a public body's tender with a thin card (no EMD, eligibility or bid date) and no notice linked: the notice from
+    // the body's own site, if it is this tender, and the check made again with it
+    if (c?.verdict === "ok" && c.gov && !withPdf && thinCard(c.gov) && notice && authorityLeft > 0) {
+      authorityLeft--;
+      const n = await notice({ body: c.gov.body || e.entityName, region: c.where, gov: c.gov }).catch(() => null);
+      if (n) {
+        const c2 = await checkEvent(llm, { headline: e.quote, entity: e.entityName, entityAbout: e.entityAbout ?? null, article: `${article?.text ?? e.quote}\n\nTender notice (PDF, from the public body's own site):\n${n.text}`, industries, groups }).catch(() => null);
+        if (c2?.verdict === "ok" && c2.gov) c = c2;
+      }
+    }
     if (llm.spent != null) await usage.addSpend("haiku_event", llm.spent - before, cap);
     // one bad article doesn't stop the run; three failures in a row (cap, outage) do, and the rest wait
     if (!c) { failed++; if (++inRow >= 3) break; continue; }
