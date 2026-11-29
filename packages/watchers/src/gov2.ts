@@ -156,7 +156,7 @@ export async function fetchRecalls(kind: Recall["kind"], since: Date, now = new 
 
 // ------------------------------------------------------------------------------------------------ Maps (websites)
 
-export interface PlaceHit { name: string; website: string | null; address: string }
+export interface PlaceHit { name: string; website: string | null; address: string; phone?: string | null }
 
 /** Google Places Text Search (New): name, address, website. One billable request (Enterprise SKU, 1,000 free a month). */
 export async function googlePlaces(apiKey: string, query: string, regionCode: string): Promise<PlaceHit[]> {
@@ -175,8 +175,8 @@ export async function googlePlaces(apiKey: string, query: string, regionCode: st
 export async function serperPlaces(apiKey: string, query: string, gl: string): Promise<PlaceHit[]> {
   const res = await fetch("https://google.serper.dev/places", { method: "POST", headers: { "x-api-key": apiKey, "content-type": "application/json" }, body: JSON.stringify({ q: query, gl }), signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new Error(`serper places ${res.status}`);
-  const j = (await res.json()) as { places?: { title?: string; website?: string; address?: string }[] };
-  return (j.places ?? []).map((p) => ({ name: p.title ?? "", website: p.website ?? null, address: p.address ?? "" }));
+  const j = (await res.json()) as { places?: { title?: string; website?: string; address?: string; phoneNumber?: string }[] };
+  return (j.places ?? []).map((p) => ({ name: p.title ?? "", website: p.website ?? null, address: p.address ?? "", phone: p.phoneNumber ?? null }));
 }
 
 // ------------------------------------------------------------------------------------------------ SAM: websites by UEI

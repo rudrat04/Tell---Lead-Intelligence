@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { loadFixturePack } from "@tell/config";
 import type { OppLead } from "@tell/pipeline";
-import { oppMessage, oppSheetRow, oppBrief, draftText, oppContext, bySignal, signalMessage } from "./opportunities.js";
+import { oppMessage, oppSheetRow, oppBrief, draftText, oppContext, bySignal, signalMessage, otherSignalsTg, earlierLine, tenderLines, roleLine, precedentText } from "./opportunities.js";
+import type { GovFacts } from "@tell/extract";
 
 const NOW = new Date("2026-11-21T00:00:00Z");
 const lead: OppLead = {
@@ -16,6 +17,28 @@ const lead: OppLead = {
 };
 
 describe("opportunity lead out", () => {
+  it("other signals are named (headline, outlet, date), not '#2 #3'", () => {
+    const two = { ...lead, opportunity: { ...lead.opportunity, kind: "news" as const }, events: [lead.events[0]!, { ...lead.events[0]!, quote: "Fabrikam invites bids for rooftop solar (Example News)", url: "https://news.example/b" }] };
+    const lines = otherSignalsTg(two, NOW).join("\n");
+    expect(lines).toContain("Other signals this company fits</b> (1)");
+    expect(lines).toContain('<a href="https://news.example/b">Fabrikam invites bids for rooftop solar</a>');
+    expect(lines).toContain("Example News");
+    expect(lines).not.toMatch(/#2/);
+    expect(otherSignalsTg(lead, NOW)).toEqual([]);
+  });
+  it("a signal sent on an earlier day says so, with whom", () => {
+    const t = earlierLine({ at: new Date("2026-11-19T03:00:00Z"), names: ["Contoso Solar"] }, NOW, ["Contoso Solar", "Fabrikam Energy"]);
+    expect(t).toContain("first sent 19 Nov (2 days ago) with Contoso Solar");
+    expect(t).toContain("New for it (found or proven since): Fabrikam Energy.");
+    expect(earlierLine({ at: new Date("2026-11-19T03:00:00Z"), names: ["Contoso Solar"] }, NOW, ["Contoso Solar"])).not.toContain("New for it");
+  });
+  it("a lead with nobody named shows the company's inbox and phone", () => {
+    const m = oppMessage({ ...lead, contact: null, companyReach: { email: "sales@northwind.example", emailUrl: null, phone: "+91 98200 12345", phoneSource: "maps" } }, null, NOW).text;
+    expect(m).toContain("No named person yet");
+    expect(m).toContain("<code>sales@northwind.example</code>");
+    expect(m).toContain("(Google Maps)");
+    expect(oppSheetRow({ ...lead, contact: null, companyReach: { email: "sales@northwind.example", emailUrl: null, phone: null, phoneSource: null } }, "2026-11-21", NOW, {})["Company contact"]).toBe("sales@northwind.example");
+  });
   it("Telegram: the signal, the company and why, the play, the next step, the people, and the buttons (no Brief button)", () => {
     const m = oppMessage(lead, "11111111-2222-4333-8444-555555555555", NOW);
     expect(m.text).toContain("Federal recompete");
@@ -152,5 +175,36 @@ describe("signal strength, sources and drafts by mail", () => {
     expect(m.text).toContain("Hi Asha,");
     expect(draftMail(ctx, { subject: "s" }, "t", {}).text).toContain("no verified email yet");
     expect(draftMail(ctx, null, "", {}).subject).toContain("write this one yourself");
+  });
+});
+
+describe("public tenders", () => {
+  const gov: GovFacts = { phase: "open", kind: "battery energy storage build-own-operate", winner: null,
+    tender: { scope: "battery energy storage projects", quantity: "250 MW/500 MWh", bidDue: "15 December 2026", preBid: "", emd: "", tenderId: "", eligibility: ["Bidders must have commissioned at least 50 MWh"], bidDueDay: "2026-12-15" },
+    officer: { name: "A. Sharma", title: "Chief Engineer (Commercial)", email: "ce@northwindpower.example", phone: "" } };
+  const need = { what: "battery storage systems for the winning developer", supplier: "integrator", industry: "manufacturing", quote: "q", role: "via_winner" as const };
+  const tender: OppLead = { ...lead, opportunity: { ...lead.opportunity, id: "in_sig_tenders", kind: "news" },
+    events: [{ ...lead.events[0]!, quote: "Northwind Power invites bids for battery storage (Example News)", url: "https://news.example/t", entityName: "Northwind State Power Corporation", stage: "buying", need, gov }],
+    precedents: [{ winner: "Contoso Renewables", buyer: "Fabrikam Power", quantity: "500 MWh", price: "Rs 2.8 lakh/MW/month", date: "2026-03-10", url: "https://news.example/p", outlet: null, quote: "q" }] };
+
+  it("the notice: phase, size, days to the bid date, the officer as printed", () => {
+    const t = tenderLines(gov, NOW).join("\n");
+    expect(t).toContain("Phase: tender open");
+    expect(t).toContain("Bids due: 15 Dec 2026 (24 days left)");
+    expect(t).toContain("Officer (as printed): A. Sharma, Chief Engineer (Commercial) · ce@northwindpower.example");
+  });
+  it("a supplier sells to whoever wins; a bidder bids by the date; a named winner is the customer", () => {
+    expect(roleLine(tender, NOW)).toContain("Sell to whoever wins it");
+    expect(roleLine({ ...tender, events: [{ ...tender.events[0]!, need: { ...need, role: "direct" } }] }, NOW)).toBe("Bid on it: bids due 15 Dec 2026 (24 days left).");
+    expect(roleLine({ ...tender, events: [{ ...tender.events[0]!, gov: { ...gov, phase: "awarded", winner: { name: "Tailspin Energy", quote: "q" } } }] }, NOW)).toContain("Sell to the winner, Tailspin Energy");
+    expect(roleLine(lead, NOW)).toBeNull();
+  });
+  it("precedents are shown as past winners, never as bidders", () => {
+    expect(precedentText(tender.precedents![0]!)).toBe("Contoso Renewables · from Fabrikam Power · 500 MWh · Rs 2.8 lakh/MW/month (Mar 2026)");
+    const head = signalMessage([tender], NOW).text;
+    expect(head).toContain("The notice</b>");
+    expect(head).toContain("Won similar tenders before</b>");
+    expect(head).toContain("sells to the winner");
+    expect(oppBrief(tender, NOW)).toContain("not a claim they are bidding now");
   });
 });

@@ -58,6 +58,16 @@ describe("trades: any business a verified need asks for", () => {
     expect(gateEvent(check({ needs: [other] }), op as Parameters<typeof gateEvent>[1], r, "India", "early", null, id)).toEqual({ ok: false, why: "not-their-trade" });
     expect(gateEvent(check({ needs: [n], entityIndustry: "software" }), op as Parameters<typeof gateEvent>[1], r, "India", "early", null, id, ["software"])).toEqual({ ok: false, why: "excluded-industry" });
   });
+  it("a re-check that words the trade's supplier a little differently still reaches it; a loose likeness doesn't", () => {
+    const n = { what: "battery energy storage systems and integration", supplier: "battery energy storage developer and integrator", industry: "logistics", quote: "q", group: null };
+    const id = tradeId(n, "India")!;
+    const p = withTrades(pack, [{ id, supplier: n.supplier, industry: n.industry, region: "India", what: n.what, lastSeenAt: new Date() }]);
+    const r = p.opportunities.rosters[id]!, op = p.opportunities.opportunities[id]! as Parameters<typeof gateEvent>[1];
+    const reworded = { ...n, supplier: "battery energy storage system makers", role: "via_winner" as const };
+    const g = gateEvent(check({ needs: [reworded] }), op, r, "India", "early", null, id);
+    expect(g.ok && g.need.supplier).toBe("battery energy storage system makers");
+    expect(gateEvent(check({ needs: [{ ...n, supplier: "battery recycling plant" }] }), op, r, "India", "early", null, id)).toEqual({ ok: false, why: "not-their-trade" });
+  });
 });
 
 import { jobsEvents } from "./opportunities.js";

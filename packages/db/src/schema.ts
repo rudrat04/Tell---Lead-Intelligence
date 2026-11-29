@@ -255,6 +255,12 @@ export const domainMail = pgTable("domain_mail", {
   /** best shared mailbox seen on the site (founders@, hello@), a fallback channel */
   genericAddress: text("generic_address"),
   checkedAt: ts("checked_at"),
+  /** the company's phone (its own pages, else Google Maps) for leads nobody is named at (pipeline/company-reach.ts) */
+  phone: text("phone"),
+  /** the page it was read from, or "maps" */
+  phoneSource: text("phone_source"),
+  /** when the site was last read for its inbox and phone (re-read after 30 days) */
+  reachCheckedAt: ts("reach_checked_at"),
 });
 
 export const deliveries = pgTable("deliveries", {
@@ -545,7 +551,20 @@ export const eventChecks = pgTable("event_checks", {
   needs: jsonb("needs").notNull(),
   source: text("source").notNull(), // article | headline
   reason: text("reason"),
+  /** a public body's notice facts (extract/event-check.ts GovFacts: phase, tender card, officer, winner); null = a company */
+  gov: jsonb("gov"),
   /** EVENT_CHECK_VERSION it was made with (an older one is checked again) */
   version: integer("version").notNull().default(1),
+  checkedAt: ts("checked_at").notNull().defaultNow(),
+});
+
+/** Who won tenders of one kind before, and at what price (pipeline/precedents.ts): news results read once per kind and
+ *  place, reused for PRECEDENT_DAYS (30). id = hash of the kind's normalised words + region. */
+export const tenderPrecedents = pgTable("tender_precedents", {
+  id: text("id").primaryKey(),
+  kind: text("kind").notNull(),
+  region: text("region").notNull(),
+  /** [{ winner, buyer, quantity, price, date, url, quote, domain? }] */
+  rows: jsonb("rows").notNull(),
   checkedAt: ts("checked_at").notNull().defaultNow(),
 });

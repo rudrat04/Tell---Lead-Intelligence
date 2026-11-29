@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { r2, type Pack } from "@tell/config";
-import { getDb, people, emails, deliveries, suppressionList, deletionRequests, accounts, networkContacts, signals, signalContacts, and, eq, inArray, sql } from "@tell/db";
+import { getDb, people, emails, deliveries, suppressionList, deletionRequests, accounts, networkContacts, signals, signalContacts, eventChecks, and, eq, inArray, sql } from "@tell/db";
 import { googleAccessToken, a1Col } from "@tell/deliver";
 
 /**
@@ -47,6 +47,9 @@ export async function forgetPerson(req: ForgetRequest, pack: Pack): Promise<Forg
 
   // people found at a signal's company (signal_contacts): the cached search naming them is dropped whole
   for (const n of allNames) await db.delete(signalContacts).where(sql`${signalContacts.people}::text like ${"%" + JSON.stringify(n).slice(1, -1) + "%"}`);
+  // an officer a public notice printed (event_checks.gov.officer): cleared, the rest of the check stays
+  for (const n of allNames) await db.update(eventChecks).set({ gov: sql`jsonb_set(${eventChecks.gov}, '{officer}', 'null'::jsonb)` }).where(sql`lower(${eventChecks.gov}->'officer'->>'name') = ${n.toLowerCase()}`);
+  if (req.email) await db.update(eventChecks).set({ gov: sql`jsonb_set(${eventChecks.gov}, '{officer}', 'null'::jsonb)` }).where(sql`lower(${eventChecks.gov}->'officer'->>'email') = ${req.email.toLowerCase()}`);
 
   // your imported network (connections, past clients) and the champion_moved signals naming them
   if (allNames.length) {

@@ -29,7 +29,7 @@ export type LeadColumn = (typeof LEAD_COLUMNS)[number];
 export const OPP_COLUMNS = [
   "Date", "Signal", "Signal link", "Signal date", "Signal strength", "About", "More signals",
   "Opportunity", "The play", "Company", "Website", "What they do", "Why they benefit", "Next step", "Score", "Timing", "Region",
-  "Person", "Role", "LinkedIn", "Email", "Verified", "Enrich email", "Other contacts", "Signal-side contact", "Signal-side email",
+  "Person", "Role", "LinkedIn", "Email", "Verified", "Enrich email", "Other contacts", "Company contact", "Signal-side contact", "Signal-side email",
   "Label", "Reason", "Outcome", "Notes",
   "Email draft", "Brief", "ID",
 ] as const;

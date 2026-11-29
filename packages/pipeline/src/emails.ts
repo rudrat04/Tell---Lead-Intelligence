@@ -46,7 +46,7 @@ export async function attachEmails(
   if (!ids.length) return { domains: 0, byStatus };
   const db = getDb();
   const accts = await db.select({ id: accounts.id, domain: accounts.domain, name: accounts.name, size: accounts.sizeBand }).from(accounts).where(inArray(accounts.id, ids));
-  const cached = new Map((await db.select().from(domainMail).where(inArray(domainMail.domain, accts.map((a) => a.domain)))).map((r) => [r.domain, r]));
+  const cached = new Map((await db.select({ domain: domainMail.domain, mxProvider: domainMail.mxProvider, pattern: domainMail.pattern, patternConfidence: domainMail.patternConfidence, patternSupport: domainMail.patternSupport, genericAddress: domainMail.genericAddress, checkedAt: domainMail.checkedAt }).from(domainMail).where(inArray(domainMail.domain, accts.map((a) => a.domain)))).map((r) => [r.domain, r]));
   const sup = await db.select().from(suppressionList);
   const hashes = new Set(sup.map((r) => r.hashedEmail).filter(Boolean));
   const supDomains = new Set(sup.map((r) => r.domain).filter(Boolean));

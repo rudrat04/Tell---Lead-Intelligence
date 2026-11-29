@@ -1,9 +1,9 @@
 import { toRegex, type Pack, type OpportunityDef, type Roster } from "@tell/config";
 import { readArticle } from "@tell/watchers";
-import { HaikuClient, checkEvent, stageRank, needFor, EVENT_CHECK_VERSION, type EventCheck, type EventNeed, type LlmClient, type Stage, type IndustryRef } from "@tell/extract";
-import { getDb, eventChecks, inArray, and, eq } from "@tell/db";
+import { HaikuClient, checkEvent, stageRank, needsFor, pickNeed, tradeTerms, bidClosed, EVENT_CHECK_VERSION, EVENT_CHECK_FALLBACK_VERSION, type EventCheck, type GovFacts, type EventNeed, type LlmClient, type Stage, type IndustryRef } from "@tell/extract";
+import { getDb, eventChecks, inArray, and, gte } from "@tell/db";
 import { neonUsage, type UsageStore } from "./usage.js";
-import { tradeId, isTrade } from "./trades.js";
+import { tradeId, isTrade, supplierOverlap, tradeSupplier } from "./trades.js";
 
 /**
  * The fact-check of each news / signal event (extract/event-check.ts), done once per URL and cached in event_checks:
@@ -26,7 +26,7 @@ export const industriesOf = (pack: Pack): IndustryRef[] => Object.entries(pack.i
 
 const fromRow = (r: typeof eventChecks.$inferSelect): EventCheck => ({
   verdict: r.verdict as EventCheck["verdict"], happened: r.happened ?? "", quote: r.quote, entitySells: r.entitySells ?? "", entityIndustry: r.entityIndustry ?? "other",
-  where: r.where, stage: (r.stage as Stage | null) ?? null, stageQuote: r.stageQuote, needs: (r.needs as EventNeed[]) ?? [], reason: r.reason ?? "", source: r.source as EventCheck["source"],
+  where: r.where, stage: (r.stage as Stage | null) ?? null, stageQuote: r.stageQuote, needs: (r.needs as EventNeed[]) ?? [], reason: r.reason ?? "", source: r.source as EventCheck["source"], gov: (r.gov as GovFacts | null) ?? null,
 });
 
 /** Checks for these events (cached ones from the table, the rest made now, in the order given, inside the caps). */
@@ -34,7 +34,12 @@ export async function eventChecksFor(evs: EventToCheck[], pack: Pack, opts: { no
   const db = getDb(), usage = opts.deps?.usage ?? neonUsage();
   const urls = [...new Set(evs.map((e) => e.url))];
   const checks = new Map<string, EventCheck>();
-  for (let i = 0; i < urls.length; i += 500) for (const r of await db.select().from(eventChecks).where(and(inArray(eventChecks.url, urls.slice(i, i + 500)), eq(eventChecks.version, EVENT_CHECK_VERSION)))) checks.set(r.url, fromRow(r));
+  // a check one version old still stands (it only lacks the newer fields) until it is checked again, after every
+  // article never checked at all: a version bump must not empty the leads for the days the re-checks take
+  const stale = new Map<string, EventCheck>();
+  for (let i = 0; i < urls.length; i += 500) for (const r of await db.select().from(eventChecks).where(and(inArray(eventChecks.url, urls.slice(i, i + 500)), gte(eventChecks.version, EVENT_CHECK_FALLBACK_VERSION)))) {
+    (r.version >= EVENT_CHECK_VERSION ? checks : stale).set(r.url, fromRow(r));
+  }
   const cap = Number(process.env.EVENT_DAILY_CAP_USD ?? 0.05), perRun = Number(process.env.EVENT_CHECKS_PER_RUN ?? 40);
   let llm: (LlmClient & { spent?: number }) | null | undefined = opts.deps?.llm;
   if (llm === undefined) {
@@ -45,7 +50,8 @@ export async function eventChecksFor(evs: EventToCheck[], pack: Pack, opts: { no
   const industries = industriesOf(pack), groups = groupsOf(pack);
   let made = 0, failed = 0, inRow = 0, lastError: string | null = null;
   const seen = new Set<string>();
-  for (const e of evs) {
+  const order = [...evs.filter((e) => !stale.has(e.url)), ...evs.filter((e) => stale.has(e.url))];
+  for (const e of order) {
     if (checks.has(e.url) || seen.has(e.url)) continue;
     seen.add(e.url);
     if (!llm || made >= perRun) break;
@@ -61,15 +67,16 @@ export async function eventChecksFor(evs: EventToCheck[], pack: Pack, opts: { no
     checks.set(e.url, c);
     // facts, not deliveries: kept on dry runs too, so a dry run doesn't pay for the same check twice
     if (opts.write) await db.insert(eventChecks).values({ url: e.url, verdict: c.verdict, stage: c.stage, where: c.where, entityIndustry: c.entityIndustry, entitySells: c.entitySells || null,
-      happened: c.happened || null, quote: c.quote, stageQuote: c.stageQuote, needs: c.needs, source: c.source, reason: c.reason || null, version: EVENT_CHECK_VERSION, checkedAt: opts.now })
+      happened: c.happened || null, quote: c.quote, stageQuote: c.stageQuote, needs: c.needs, source: c.source, reason: c.reason || null, gov: c.gov ?? null, version: EVENT_CHECK_VERSION, checkedAt: opts.now })
       .onConflictDoUpdate({ target: eventChecks.url, set: { verdict: c.verdict, stage: c.stage, where: c.where, entityIndustry: c.entityIndustry, entitySells: c.entitySells || null, happened: c.happened || null,
-        quote: c.quote, stageQuote: c.stageQuote, needs: c.needs, source: c.source, reason: c.reason || null, version: EVENT_CHECK_VERSION, checkedAt: opts.now } });
+        quote: c.quote, stageQuote: c.stageQuote, needs: c.needs, source: c.source, reason: c.reason || null, gov: c.gov ?? null, version: EVENT_CHECK_VERSION, checkedAt: opts.now } });
   }
+  for (const [url, c] of stale) if (!checks.has(url)) checks.set(url, c);
   if (lastError && process.env.TELL_DEBUG_EVENTS) console.error(`event check failed: ${lastError}`);
   return { checks, made, failed };
 }
 
-export type GateResult = { ok: true; need: EventNeed; stage: Stage } | { ok: false; why: "unchecked" | "unclear" | "no-need" | "early" | "no-place" | "elsewhere" | "peer" | "not-their-trade" | "excluded-industry" };
+export type GateResult = { ok: true; need: EventNeed; stage: Stage } | { ok: false; why: "unchecked" | "unclear" | "no-need" | "early" | "no-place" | "elsewhere" | "peer" | "not-their-trade" | "excluded-industry" | "bid-closed" };
 
 /**
  * Does this verified event make a lead for a company in this supplier group (pure; exported for tests)?
@@ -79,9 +86,10 @@ export type GateResult = { ok: true; need: EventNeed; stage: Stage } | { ok: fal
  * - the work is where the beneficiary is (or the opportunity names where beneficiaries may be: exports);
  * - the event company is not itself what this group sells (an EPC contractor winning an order is a competitor of
  *   EPC contractors, never their lead);
- * - one of its needs is this group's trade (its industry, and its `must` / keywords when it has them).
+ * - one of its needs is this group's trade (its industry, and its `must` / keywords when it has them);
+ * - a public body's tender still open for a bidder (`direct` need): not awarded, bid date not passed.
  */
-export function gateEvent(c: EventCheck | undefined, op: Exclude<OpportunityDef, { kind: "usaspending_expiring" }>, roster: Roster, beneficiaryRegion: string | null, minStage: Stage, eventRegion: string | null = null, rosterId?: string, excluded?: string[]): GateResult {
+export function gateEvent(c: EventCheck | undefined, op: Exclude<OpportunityDef, { kind: "usaspending_expiring" }>, roster: Roster, beneficiaryRegion: string | null, minStage: Stage, eventRegion: string | null = null, rosterId?: string, excluded?: string[], now: Date = new Date()): GateResult {
   if (!c) return { ok: false, why: "unchecked" };
   if (c.verdict === "unclear") return { ok: false, why: "unclear" };
   if (c.verdict !== "ok" || !c.needs.length || !c.stage) return { ok: false, why: "no-need" };
@@ -97,8 +105,20 @@ export function gateEvent(c: EventCheck | undefined, op: Exclude<OpportunityDef,
   const segment = "segment" in roster ? roster.segment : "";
   // the event company is the kind of company this group lists: a peer
   if (must && c.entitySells && must.test(c.entitySells) && c.entityIndustry === segment) return { ok: false, why: "peer" };
-  // a trade (a need's own supplier search) serves exactly the needs that named it
-  const need = rosterId && isTrade(rosterId) ? c.needs.find((n) => tradeId(n, where ?? beneficiaryRegion ?? "") === rosterId) ?? null
-    : needFor(c.needs, { ...(rosterId ? { id: rosterId } : {}), segment, must, keywords: op.keywords });
-  return need ? { ok: true, need, stage: c.stage } : { ok: false, why: "not-their-trade" };
+  // a public tender awarded or past its bid date: bidding is over, so its direct needs go before one is picked (selling
+  // to the winner is not over: those needs stand)
+  const closed = !!c.gov && (c.gov.phase === "awarded" || bidClosed(c.gov, now));
+  const open = closed ? c.needs.filter((n) => n.role === "via_winner") : c.needs;
+  const label = "label" in roster ? String(roster.label ?? "") : "";
+  let cands: EventNeed[];
+  if (rosterId && isTrade(rosterId)) {
+    // a trade (a need's own supplier search) serves the needs that named it; a re-check that words the same supplier a
+    // little differently still reaches it (same industry, 3+ words in common and half of all)
+    const place = where ?? beneficiaryRegion ?? "";
+    cands = open.filter((n) => tradeId(n, place) === rosterId);
+    if (!cands.length && label) cands = open.filter((n) => { const o = supplierOverlap(n.supplier, tradeSupplier(label)); return n.industry === segment && o.shared >= 3 && o.ratio >= 0.5; });
+  } else cands = needsFor(open, { ...(rosterId ? { id: rosterId } : {}), segment, must, keywords: op.keywords });
+  const need = pickNeed(cands, tradeTerms({ must, keywords: op.keywords, label: label ? tradeSupplier(label) : "" }));
+  if (!need) return { ok: false, why: closed && open.length < c.needs.length && needsFor(c.needs, { segment, must, keywords: op.keywords }).length ? "bid-closed" : "not-their-trade" };
+  return { ok: true, need, stage: c.stage };
 }

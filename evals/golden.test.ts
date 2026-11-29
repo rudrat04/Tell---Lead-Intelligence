@@ -115,15 +115,24 @@ describe("golden sets", () => {
 
   it("event fact-check: every lead's event is quoted, far enough along, where the prospect works, from a non-peer, in its trade", () => {
     type Row = { headline: string; article: string; reply: unknown; group: { segment: string; must?: string; keywords: string[] }; op: { beneficiary_regions?: string[]; min_stage?: "early" | "committed" | "buying" };
-      region: string; fallback?: string; rosterId?: string; groups?: string[]; expect: string; note: string };
+      region: string; fallback?: string; rosterId?: string; groups?: string[]; expect: string; note: string;
+      /** public bodies: the day the gate runs, and what the check must say (phase, the kept need's role, the tender's bid day, the officer's email) */
+      now?: string; expectPhase?: string | null; expectRole?: string; expectBidDue?: string | null; expectOfficerEmail?: string | null; expectWinner?: string | null };
     const industries = ["pharma", "manufacturing", "construction", "staffing", "logistics", "medtech", "healthcare", "food"].map((id) => ({ id, label: id }));
     const failures = report("event gate", load<Row>("event-gate.jsonl").map((r) => {
       const c = validateEventCheck(JSON.stringify(r.reply), { headline: r.headline, article: r.article, industries, groups: (r.groups ?? []).map((id) => ({ id, label: id })) });
       const op = { kind: "news", beneficiary_regions: r.op.beneficiary_regions ?? [], keywords: r.group.keywords, min_stage: r.op.min_stage, verify: true } as unknown as Parameters<typeof gateEvent>[1];
       const roster = { kind: "company_search", segment: r.group.segment, must: r.group.must } as unknown as Parameters<typeof gateEvent>[2];
-      const g = gateEvent(c, op, roster, r.region, "early", r.fallback ?? null, r.rosterId);
+      const g = gateEvent(c, op, roster, r.region, "early", r.fallback ?? null, r.rosterId, undefined, new Date(r.now ?? "2026-11-20T00:00:00Z"));
       const got = g.ok ? "ok" : g.why;
-      return { ok: got === r.expect, label: `${r.note}: expected ${r.expect}, got ${got}` };
+      const bad: string[] = [];
+      if (got !== r.expect) bad.push(`expected ${r.expect}, got ${got}`);
+      if (r.expectPhase !== undefined && (c.gov?.phase ?? null) !== r.expectPhase) bad.push(`phase ${c.gov?.phase ?? null}`);
+      if (r.expectRole && (!g.ok || (g.need.role ?? "direct") !== r.expectRole)) bad.push(`role ${g.ok ? g.need.role : "-"}`);
+      if (r.expectBidDue !== undefined && (c.gov?.tender?.bidDueDay ?? null) !== r.expectBidDue) bad.push(`bid due ${c.gov?.tender?.bidDueDay ?? null}`);
+      if (r.expectOfficerEmail !== undefined && ((c.gov?.officer?.email || null) !== r.expectOfficerEmail)) bad.push(`officer email ${c.gov?.officer?.email || null}`);
+      if (r.expectWinner !== undefined && (c.gov?.winner?.name ?? null) !== r.expectWinner) bad.push(`winner ${c.gov?.winner?.name ?? null}`);
+      return { ok: !bad.length, label: `${r.note}: ${bad.join(", ")}` };
     }));
     expect(failures).toEqual([]);
   });

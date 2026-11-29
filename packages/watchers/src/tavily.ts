@@ -34,7 +34,8 @@ export function tavilyToNews(rs: TavilyResult[], now: Date): NewsItem[] {
   return rs.flatMap((r) => {
     if (!r.title || !r.url) return [];
     const t = r.published_date ? Date.parse(r.published_date) : NaN;
-    return [{ title: r.title, url: r.url, postedAt: Number.isFinite(t) && t <= now.getTime() ? new Date(t) : null, outlet: host(r.url) }];
+    const snippet = snip(r.content);
+    return [{ title: r.title, url: r.url, postedAt: Number.isFinite(t) && t <= now.getTime() ? new Date(t) : null, outlet: host(r.url), ...(snippet ? { snippet } : {}) }];
   });
 }
 /** Tavily results as company candidates, like serperOrganic's (pure; exported for tests). `name` = the title's brand part. */

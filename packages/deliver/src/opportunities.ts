@@ -1,6 +1,6 @@
 import type { Pack } from "@tell/config";
-import { collectOpportunities, rankOpportunityLeads, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, type OppLead, type OppRunStats } from "@tell/pipeline";
-import { WriterClient, HaikuClient, writerEffort, writeOpportunityDraft, type OppDraftInput, type LlmClient } from "@tell/extract";
+import { collectOpportunities, rankOpportunityLeads, reachText, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, type OppLead, type OppRunStats } from "@tell/pipeline";
+import { WriterClient, HaikuClient, writerEffort, writeOpportunityDraft, type OppDraftInput, type LlmClient, type GovFacts, type Precedent } from "@tell/extract";
 import { firstName, type Contact } from "@tell/people";
 import { SHOWN_EVENTS, TOP_EVENTS } from "@tell/intel";
 import { getDb, deliveries, runs, eq, and, inArray, sql } from "@tell/db";
@@ -71,6 +71,49 @@ export function checkedLines(e: OppLead["events"][number] | undefined): string[]
 }
 
 /** "Headline (Outlet)" -> the headline and the outlet (pure; exported for tests). */
+const PHASE_LABEL = { planned: "planned (no tender yet)", open: "tender open", awarded: "awarded", executing: "work under way" } as const;
+const dayLabel = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+/** Days to a bid date, as words (pure). */
+export function bidDueText(t: NonNullable<GovFacts["tender"]>, now: Date): string {
+  if (!t.bidDueDay) return t.bidDue;
+  const days = Math.round((Date.parse(`${t.bidDueDay}T00:00:00Z`) - Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00Z`)) / DAY);
+  return `${dayLabel(t.bidDueDay)} (${days < 0 ? "closed" : days === 0 ? "today" : `${days} day${days === 1 ? "" : "s"} left`})`;
+}
+/** A public body's notice as plain lines (pure; exported for tests): the phase, the tender card, the officer it prints,
+ *  the winner it names. Every value is the text's own words (extract/event-check.ts holds them to it). */
+export function tenderLines(g: GovFacts | null | undefined, now: Date): string[] {
+  if (!g) return [];
+  const t = g.tender, o = g.officer;
+  return [
+    `Phase: ${PHASE_LABEL[g.phase]}`,
+    ...(t?.scope ? [`Scope: ${t.scope}`] : []),
+    ...(t?.quantity ? [`Size: ${t.quantity}`] : []),
+    ...(t?.bidDue ? [`Bids due: ${bidDueText(t, now)}`] : []),
+    ...(t?.preBid ? [`Pre-bid meeting: ${t.preBid}`] : []),
+    ...(t?.emd ? [`EMD / bid security: ${t.emd}`] : []),
+    ...(t?.tenderId ? [`Tender no.: ${t.tenderId}`] : []),
+    ...(t?.eligibility.length ? [`Eligibility: ${t.eligibility.join("; ")}`] : []),
+    ...(o ? [`Officer (as printed): ${[o.name, o.title].filter(Boolean).join(", ")}${[o.email, o.phone].filter(Boolean).length ? ` · ${[o.email, o.phone].filter(Boolean).join(" · ")}` : ""}`] : []),
+    ...(g.winner ? [`Awarded to: ${g.winner.name}`] : []),
+  ];
+}
+const monthOf = (iso: string | null) => (iso ? new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" }) : null);
+/** One past award as a line (pure; exported for tests): "Contoso Renewables · from Northwind Power · 500 MWh · Rs 2.8 lakh/MW/month (Mar 2026)". */
+export const precedentText = (p: Precedent) =>
+  `${p.winner}${p.domain ? ` (${p.domain})` : ""}${[p.buyer && `from ${p.buyer}`, p.quantity, p.price].filter(Boolean).map((x) => ` · ${x}`).join("")}${monthOf(p.date) ? ` (${monthOf(p.date)})` : ""}`;
+/** How this business wins it (pure; exported for tests): bid on the tender, or sell to whoever bids or wins it. Null for
+ *  private events (they sell to the event company itself, as before). */
+export function roleLine(l: Pick<OppLead, "events" | "precedents">, now: Date): string | null {
+  const e = l.events[0], g = e?.gov;
+  if (!g || !e?.need) return null;
+  if (e.need.role === "via_winner") {
+    if (g.winner) return `Sell to the winner, ${g.winner.name}: it now has to buy ${e.need.what}.`;
+    return l.precedents?.length ? `Sell to whoever wins it. The companies that won similar tenders are listed with the signal: they are the likely bidders.`
+      : "Sell to whoever wins it: the bidders will need this to deliver.";
+  }
+  return `Bid on it${g.tender?.bidDue ? `: bids due ${bidDueText(g.tender, now)}` : ""}.`;
+}
+
 export function splitSource(quote: string): { headline: string; outlet: string | null } {
   const m = quote.match(/^(.*\S)\s*\(([^()]{3,60})\)\s*$/);
   return m ? { headline: m[1]!, outlet: m[2]!.trim() } : { headline: quote, outlet: null };
@@ -119,7 +162,7 @@ export function oppBrief(l: OppLead, now: Date): string {
   const a = l.account, e0 = l.events[0], t = timingLine(l, now), st = signalStrength([l], now);
   return [
     "1. THE SIGNAL",
-    ...(e0 ? [e0.quote, `${signalWhen(l, e0, now)} · ${e0.url}`, ...(st ? [`Strength: ${st.level}/5 ${st.band} (${st.why.join(", ")})`] : []), ...checkedLines(e0)] : []),
+    ...(e0 ? [e0.quote, `${signalWhen(l, e0, now)} · ${e0.url}`, ...(st ? [`Strength: ${st.level}/5 ${st.band} (${st.why.join(", ")})`] : []), ...checkedLines(e0), ...tenderLines(e0.gov, now)] : []),
     ...(l.events.length > 1 ? ["", `More signals like it (${l.events.length - 1}):`, ...l.events.slice(1, 6).map((e) => `- ${e.quote} (${signalWhen(l, e, now)})\n  ${e.url}`)] : []),
     "",
     "2. WHO CAN BENEFIT, AND HOW",
@@ -134,12 +177,15 @@ export function oppBrief(l: OppLead, now: Date): string {
     "",
     "4. THE OPPORTUNITY",
     ...(e0?.need ? [`They will need: ${e0.need.what} (from: "${e0.need.quote}")`] : []),
+    ...(roleLine(l, now) ? [`How they win it: ${roleLine(l, now)}`] : []),
+    ...(l.precedents?.length ? ["Won similar tenders before (not a claim they are bidding now):", ...l.precedents.map((p) => `- ${precedentText(p)}\n  ${p.url}`)] : []),
     `Next step: ${nextStep(l)}`,
     ...(t ? [`Timing: ${t}`] : []),
     l.score.line,
     "",
     "5. WHO TO REACH",
-    ...(reachList(l.contact).length ? reachList(l.contact).map((p) => `- ${personText(p)}`) : ["nobody found yet"]),
+    ...(reachList(l.contact).length ? reachList(l.contact).map((p) => `- ${personText(p)}`) : ["nobody named yet"]),
+    ...(reachText(l.companyReach) ? [`Company: ${reachText(l.companyReach)}`] : []),
     ...(l.signalContacts?.length && e0?.entityName ? ["", `On the signal's side (${l.signalEntity ?? e0.entityName}${l.signalOwner?.department ? `, ${l.signalOwner.department}` : ""}${l.signalOwner?.location ? `, ${l.signalOwner.location}` : ""}):`,
       ...l.signalContacts.map((p) => `- ${p.name}, ${p.role}${p.email ? ` · ${p.email.address} (verified)` : ""}${p.linkedin ? ` (${p.linkedin})` : ""}`)] : []),
   ].join("\n");
@@ -160,6 +206,7 @@ export function oppSheetRow(l: OppLead, day: string, now: Date, links: { enrich?
     Company: a.name ?? a.domain, Website: `https://${a.domain}`, "What they do": a.description ?? "", "Why they benefit": whyThem(l), "Next step": nextStep(l),
     Score: l.score.line, Timing: timingLine(l, now), Region: a.region ?? "",
     Person: c?.person.name ?? "", Role: c?.person.role ?? "", LinkedIn: c?.person.linkedin ?? "", ...(others.length ? { "Other contacts": others.join("\n") } : {}),
+    ...(reachText(l.companyReach) ? { "Company contact": reachText(l.companyReach) } : {}),
     ...(l.signalContacts?.length ? { "Signal-side contact": `${e0?.entityName ? `${e0.entityName}: ` : ""}${signalSideText(l.signalContacts)}`,
       ...(links.enrichSignal && l.signalContacts.some((p) => !p.email) ? { "Signal-side email": links.enrichSignal } : {}) } : {}),
     ...(cells.Email ? { Email: cells.Email, Verified: cells.Verified } : {}),
@@ -174,6 +221,17 @@ const short = (s: string, n = 18) => (s.length > n ? `${s.slice(0, n - 1).trimEn
 const personTg = (p: { name: string; role?: string | null; linkedin?: string | null; email?: { address: string } | null }, sure: { address: string } | null) =>
   `• ${p.linkedin ? tgLink(p.linkedin, p.name) : `<b>${tgEsc(p.name)}</b>`}${p.role ? ` · ${tgEsc(p.role)}` : ""}${sure ? `\n   ✉️ <code>${tgEsc(sure.address)}</code>` : ""}`;
 
+/** The other signals this business also fits, one readable line each (pure): "• Fabrikam invites bids for ... ·
+ *  Example News · 3 days ago ↗". Not "#2 #3": a bare number says nothing about what the signal is. */
+export function otherSignalsTg(l: Pick<OppLead, "events" | "opportunity">, now: Date): string[] {
+  const rest = l.events.slice(1, MAX_EVENTS);
+  if (!rest.length) return [];
+  const more = l.events.length - 1 - rest.length;
+  return ["", `📎 <b>Other signals this company fits</b> (${l.events.length - 1})`,
+    ...rest.map((e) => { const { headline, outlet } = splitSource(e.quote); return `• ${tgLink(e.url, short(headline, 90))} <i>· ${tgEsc([outlet ?? hostOf(e.url), signalWhen(l, e, now)].join(" · "))}</i>`; }),
+    ...(more > 0 ? [`<i>+ ${more} more in the Sheet's brief</i>`] : [])];
+}
+
 /** The signal block (pure): headline, source and date, strength, what happened and the stage. */
 function signalBlock(group: OppLead[], now: Date): string[] {
   const l = group[0]!, e0 = l.events[0];
@@ -186,7 +244,14 @@ function signalBlock(group: OppLead[], now: Date): string[] {
     ...(st ? ["", `${st.bar}  <b>${st.band}</b> (${st.level}/5)`, `<i>${tgEsc(st.why.join(" · "))}</i>`] : []),
     ...(e0.happened ? ["", "<b>What happened</b>", tgEsc(e0.happened)] : []),
     ...(e0.stage && e0.stageQuote ? [`<i>“${tgEsc(e0.stageQuote)}”</i>`] : []),
+    ...(e0.gov ? ["", "🏛 <b>The notice</b>", ...tenderLines(e0.gov, now).map(tgEsc)] : []),
   ];
+}
+/** Who won this kind of tender before (pure): rivals for a bidder, likely customers for a supplier. */
+function precedentBlock(l: OppLead): string[] {
+  if (!l.precedents?.length) return [];
+  return ["📜 <b>Won similar tenders before</b> <i>(precedents, not current bidders)</i>",
+    ...l.precedents.map((p) => `• ${tgEsc(precedentText(p))} ${tgLink(p.url, "↗")}`)];
 }
 /** Who owns the purchase at the signal's company (pure). */
 function signalPeopleBlock(l: OppLead): string[] {
@@ -203,13 +268,14 @@ export function oppMessage(l: OppLead, deliveryId: string | null, now: Date, tes
   const facts = [a.region, a.sizeBand && `${a.sizeBand} people`, a.domain].filter(Boolean).map((x) => tgEsc(String(x))).join(" · ");
   const people = reachList(c);
   const lines = [
-    ...(compact ? [] : [...signalBlock([l], now), ...(l.events[0]?.need ? ["", "🛒 <b>What it makes them buy</b>", `• ${tgEsc(l.events[0].need.what)}`] : []), ...(l.signalContacts?.length ? ["", ...signalPeopleBlock(l)] : []), "", "━━━━━━━━━━", ""]),
+    ...(compact ? [] : [...signalBlock([l], now), ...(l.events[0]?.need ? ["", "🛒 <b>What it makes them buy</b>", `• ${tgEsc(l.events[0].need.what)}`] : []), ...(l.signalContacts?.length ? ["", ...signalPeopleBlock(l)] : []), ...(l.precedents?.length ? ["", ...precedentBlock(l)] : []), "", "━━━━━━━━━━", ""]),
     `🏭 <b>${tgLink(`https://${a.domain}`, a.name ?? a.domain)}</b>`,
     ...(facts ? [`<i>${facts}</i>`] : []),
     ...(a.description ? [tgEsc(a.description)] : []),
     "",
     "💡 <b>Why them</b>",
     tgEsc(whyThem(l)),
+    ...(roleLine(l, now) ? [`🧭 ${tgEsc(roleLine(l, now)!)}`] : []),
     ...(l.proof ? [`✅ <i>From their site:</i> “${tgEsc(l.proof.quote)}” ${tgLink(l.proof.url, "↗")}`] : []),
     ...(l.evidence[0] && l.opportunity.kind === "usaspending_expiring" ? [`Their record: ${tgLink(l.evidence[0].url, l.evidence[0].quote)}`] : []),
     "",
@@ -221,10 +287,11 @@ export function oppMessage(l: OppLead, deliveryId: string | null, now: Date, tes
     "",
     `📊 <b>Score ${l.score.score}</b>/100${t ? ` · ⏱ ${tgEsc(t)}` : ""}`,
     `<i>${tgEsc(l.score.line.replace(/^Score \d+ = /, ""))}</i>`,
-    ...(l.events.length > 1 ? [`+ ${l.events.length - 1} more signal${l.events.length === 2 ? "" : "s"} like it: ${l.events.slice(1, MAX_EVENTS).map((e, i) => tgLink(e.url, `#${i + 2}`)).join(" ")}`] : []),
+    ...otherSignalsTg(l, now),
     "",
     `👥 <b>People to reach at ${tgEsc(short(a.name ?? a.domain, 40))}</b>`,
-    ...(people.length ? people.map((p) => personTg(p, sureEmail(p))) : ["nobody found yet"]),
+    ...(people.length ? people.map((p) => personTg(p, sureEmail(p))) : ["<i>No named person yet.</i>"]),
+    ...(l.companyReach?.email || l.companyReach?.phone ? [`🏢 Company: ${[l.companyReach.email && `✉️ <code>${tgEsc(l.companyReach.email)}</code>`, l.companyReach.phone && `📞 <code>${tgEsc(l.companyReach.phone)}</code>${l.companyReach.phoneSource === "maps" ? " <i>(Google Maps)</i>" : ""}`].filter(Boolean).join(" · ")}`] : []),
     ...(people.length && !people.some((p) => sureEmail(p)) ? ["<i>No verified email yet: tap Find emails.</i>"] : []),
   ];
   const text = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
@@ -252,18 +319,43 @@ export function bySignal(leads: OppLead[]): OppLead[][] {
  *  (linkedin url) · ..." (pure). An email only when verified. */
 export const signalSideText = (ps: SignalPerson[]) => ps.map((p) => `${p.name}, ${p.role}${p.email ? ` · ${p.email.address} (verified)` : ""}${p.linkedin ? ` (${p.linkedin})` : ""}`).join(" · ");
 
+/** This signal went out on an earlier day with other businesses: when, and with whom. */
+export interface EarlierSend { at: Date; names: string[] }
+/** "Seen before: first sent 19 Nov with Contoso Solar" (pure; exported for tests). */
+export function earlierLine(e: EarlierSend, now: Date, group: string[] = []): string {
+  const when = e.at.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+  const days = Math.max(1, Math.round((now.getTime() - e.at.getTime()) / DAY));
+  const who = e.names.length ? ` with ${e.names.slice(0, 3).join(", ")}${e.names.length > 3 ? ` and ${e.names.length - 3} more` : ""}` : "";
+  const known = new Set(e.names.map((n) => n.toLowerCase()));
+  const fresh = group.filter((n) => !known.has(n.toLowerCase()));
+  return `Seen before: first sent ${when} (${days} day${days === 1 ? "" : "s"} ago)${who}.${fresh.length ? ` New for it (found or proven since): ${fresh.slice(0, 3).join(", ")}${fresh.length > 3 ? ` and ${fresh.length - 3} more` : ""}.` : ""}`;
+}
+/** Earlier days' opportunity deliveries whose lead signal is one of `urls`: the first send and the businesses. */
+async function earlierSends(urls: string[], before: Date): Promise<Map<string, EarlierSend>> {
+  const out = new Map<string, EarlierSend>();
+  if (!urls.length) return out;
+  const rows = await getDb().execute(sql`select d.context->'events'->0->>'url' as url, min(d.delivered_at) as at, array_agg(distinct coalesce(a.name, a.domain)) as names
+    from deliveries d join accounts a on a.id = d.account_id
+    where d.kind = 'opportunity' and d.delivered_at < ${before} and d.context->'events'->0->>'url' in (${sql.join(urls.map((u) => sql`${u}`), sql`, `)})
+    group by 1`);
+  for (const r of rows.rows as { url: string; at: string | Date; names: string[] }[]) out.set(r.url, { at: new Date(r.at), names: r.names ?? [] });
+  return out;
+}
+
 /** The signal on its own message (pure; exported for tests): the signal, its strength, what it makes them buy, who owns
  *  it there, and the businesses below it that can act on it. */
-export function signalMessage(group: OppLead[], now: Date): TgMessage {
+export function signalMessage(group: OppLead[], now: Date, earlier?: EarlierSend): TgMessage {
   const l = group[0]!;
   const needs = [...new Set(group.map((x) => x.events[0]?.need?.what).filter((x): x is string => !!x))];
   return { text: [
     ...signalBlock(group, now),
+    ...(earlier ? ["", `🔁 <i>${tgEsc(earlierLine(earlier, now, group.map((x) => x.account.name ?? x.account.domain)))}</i>`] : []),
     ...(needs.length ? ["", "🛒 <b>What it makes them buy</b>", ...needs.map((n) => `• ${tgEsc(n)}`)] : []),
     ...(l.signalContacts?.length ? ["", ...signalPeopleBlock(l)] : []),
+    ...(l.precedents?.length ? ["", ...precedentBlock(l)] : []),
     "",
     `🏭 <b>${group.length} business${group.length === 1 ? "" : "es"} can act on it</b> (one message each below)`,
-    ...group.map((x, i) => `${i + 1}. ${tgEsc(x.account.name ?? x.account.domain)}${x.events[0]?.need?.what ? ` <i>· ${tgEsc(short(x.events[0].need.what, 50))}</i>` : ""}`),
+    ...group.map((x, i) => `${i + 1}. ${tgEsc(x.account.name ?? x.account.domain)}${x.events[0]?.need?.what ? ` <i>· ${tgEsc(short(x.events[0].need.what, 50))}</i>` : ""}${x.events[0]?.gov ? ` <i>· ${x.events[0].need?.role === "via_winner" ? "sells to the winner" : "can bid"}</i>` : ""}`),
   ].join("\n").replace(/\n{3,}/g, "\n\n").trim() };
 }
 
@@ -326,9 +418,12 @@ export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean;
     const head: TgMessage = { text: `${opts.test ? "[TEST] " : ""}<b>${ranked.leads.length} opportunit${ranked.leads.length === 1 ? "y lead" : "y leads"} for ${tgEsc(day)}</b>\n<i>Each signal, then the businesses that can act on it. Tap Create draft to write the email.</i>` };
     // one message per signal, then each business that can act on it (federal recompetes: one message each, as before)
     const msgs: TgMessage[] = [head];
-    for (const g of bySignal(ranked.leads)) {
+    const groups = bySignal(ranked.leads);
+    let earlier = new Map<string, EarlierSend>();
+    try { earlier = await earlierSends(groups.map((g) => g[0]!.events[0]?.url).filter((u): u is string => !!u), new Date(`${day}T00:00:00+05:30`)); } catch { /* the note is optional */ }
+    for (const g of groups) {
       const grouped = g[0]!.opportunity.kind !== "usaspending_expiring";
-      if (grouped) msgs.push(signalMessage(g, now));
+      if (grouped) msgs.push(signalMessage(g, now, earlier.get(g[0]!.events[0]?.url ?? "")));
       for (const l of g) msgs.push(oppMessage(l, real ? ids.get(l.account.id)! : null, now, !!opts.test, grouped));
     }
     telegram = await sendTelegram(msgs);

@@ -17,17 +17,19 @@ import { getDb, accounts, companySeeds, deliveries, marketEvents, rosterMembers,
 import { persistNicheRecords, type NicheRecord, type NicheResult } from "./niche.js";
 import { contactsFor } from "./contacts.js";
 import { attachEmails } from "./emails.js";
-import { upgradeEmails, keepSureEmails } from "./email-apis.js";
+import { upgradeEmails, keepSureEmails, isSureEmail } from "./email-apis.js";
 import { attachSignalContacts, type SignalContactDeps } from "./signal-contacts.js";
 import type { SignalPerson } from "@tell/intel";
 import { decisionPower } from "./reach.js";
 import { domainContacts } from "./waterfall.js";
+import { serperPeople, companyReach, type CompanyReach } from "./company-reach.js";
 import { readSite, type SitePage } from "@tell/watchers";
-import { HaikuClient, checkFit, STAGE_STRENGTH, stageRank, needFor, EVENT_CHECK_VERSION, type FitVerdict, type LlmClient, type EventNeed, type Stage } from "@tell/extract";
+import { HaikuClient, checkFit, STAGE_STRENGTH, stageRank, needFor, EVENT_CHECK_FALLBACK_VERSION, type FitVerdict, type LlmClient, type EventNeed, type Stage } from "@tell/extract";
 import { eventChecksFor, gateEvent, type EventCheckDeps, type EventToCheck, type GateResult } from "./event-checks.js";
-import type { EventCheck, SignalOwners, LeadExplain } from "@tell/extract";
+import type { EventCheck, SignalOwners, LeadExplain, GovFacts, Precedent } from "@tell/extract";
+import { precedentsFor, precedentsForEvent, type PrecedentDeps } from "./precedents.js";
 import { explainLead } from "@tell/extract";
-import { eventChecks } from "@tell/db";
+import { eventChecks, gte } from "@tell/db";
 import { tradeId, isTrade, tradesFrom, upsertTrades, activeTrades, withTrades } from "./trades.js";
 import { fitChecks } from "@tell/db";
 
@@ -100,7 +102,11 @@ export interface OppLead {
     /** the fact-check's sentence from the article, word for word (it often names the company in full: "Contoso Vidyut Vyapar Nigam (CVVN)") */
     factQuote?: string | null;
     /** where the event was found (the news search's country, the signalling company's region) */
-    region?: string | null }[];
+    region?: string | null;
+    /** a public body's notice facts (phase, tender card, officer, winner), from the fact-check */
+    gov?: GovFacts | null }[];
+  /** public tenders: who won this kind of work before (pipeline/precedents.ts), the event's own report left out */
+  precedents?: Precedent[];
   evidence: MemberFacts["evidence"];
   facts: MemberFacts;
   contact: Contact | null;
@@ -115,6 +121,8 @@ export interface OppLead {
   signalOwner?: SignalOwners | null;
   /** the lead explained for you (why them, the play, the next step), written from its facts (extract/lead-explain.ts) */
   explain?: LeadExplain | null;
+  /** the company's own inbox and phone, when nobody there is named or nobody has a sure email (pipeline/company-reach.ts) */
+  companyReach?: CompanyReach | null;
 }
 
 type Fetch = typeof searchFedAwards;
@@ -564,7 +572,7 @@ async function crossEvents(id: string, op: Exclude<OpportunityDef, { kind: "usas
   if (!sources.length) return [];
   const db = getDb();
   const rows = await db.select({ e: marketEvents, needs: eventChecks.needs, where: eventChecks.where }).from(marketEvents).innerJoin(eventChecks, eq(eventChecks.url, marketEvents.url))
-    .where(and(inArray(marketEvents.opportunity, sources.map(([oid]) => oid)), eq(eventChecks.verdict, "ok"), eq(eventChecks.version, EVENT_CHECK_VERSION)));
+    .where(and(inArray(marketEvents.opportunity, sources.map(([oid]) => oid)), eq(eventChecks.verdict, "ok"), gte(eventChecks.version, EVENT_CHECK_FALLBACK_VERSION)));
   const srcOp = new Map(sources);
   const group = { id: op.roster, segment: roster.segment, must: "must" in roster && roster.must ? toRegex(roster.must) : null, keywords: op.keywords };
   const seen = new Set(ownUrls), out: (typeof marketEvents.$inferSelect)[] = [];
@@ -587,7 +595,7 @@ async function crossEvents(id: string, op: Exclude<OpportunityDef, { kind: "usas
  * The day's opportunity leads: every beneficiary with live matched events, scored, held back when delivered recently
  * with nothing new, the pool searched for the opportunity's buyers, re-scored with the contact, cut at max_leads.
  */
-export async function rankOpportunityLeads(pack: Pack, opts: { now?: Date; write?: boolean; contacts?: typeof contactsFor; emails?: typeof attachEmails; upgrade?: typeof upgradeEmails; signalContacts?: SignalContactDeps; explain?: LlmClient | null; waterfall?: typeof domainContacts; fit?: FitDeps; events?: EventCheckDeps } = {}): Promise<{ leads: OppLead[]; stats: Pick<OppRunStats, "beneficiaries" | "held" | "pool" | "noContact" | "leads" | "proven" | "unproven" | "fitChecks" | "eventChecks" | "eventDropped"> }> {
+export async function rankOpportunityLeads(pack: Pack, opts: { now?: Date; write?: boolean; contacts?: typeof contactsFor; emails?: typeof attachEmails; upgrade?: typeof upgradeEmails; signalContacts?: SignalContactDeps; explain?: LlmClient | null; waterfall?: typeof domainContacts; people?: typeof serperPeople; reach?: typeof companyReach; fit?: FitDeps; events?: EventCheckDeps; precedents?: PrecedentDeps } = {}): Promise<{ leads: OppLead[]; stats: Pick<OppRunStats, "beneficiaries" | "held" | "pool" | "noContact" | "leads" | "proven" | "unproven" | "fitChecks" | "eventChecks" | "eventDropped"> }> {
   const db = getDb(), now = opts.now ?? new Date(), cfg = pack.opportunities;
   const since = new Date(now.getTime() - cfg.window_days * DAY);
   // a match belongs to the opportunity that reads its event's opportunity with its roster (events_from shares events)
@@ -676,6 +684,8 @@ export async function rankOpportunityLeads(pack: Pack, opts: { now?: Date; write
   // reaches the whole pool; Hunter's domain search then tries the companies still without anyone
   const contacts = await (opts.contacts ?? contactsFor)(pool.map((l) => l.account.id), pack, { write: opts.write !== false, searchFor: pool.map((l) => l.account.id), maxSearches: cfg.max_people_searches, preferred, onlyPreferred: true });
   try { await (opts.waterfall ?? domainContacts)(contacts, pool.map((l) => l.account.id), pack, { write: opts.write !== false, preferred }); } catch { /* not configured or down */ }
+  // still nobody: public LinkedIn profiles from Google result titles (directors of Indian SMEs are rarely in Exa)
+  try { await (opts.people ?? serperPeople)(contacts, pool.map((l) => l.account.id), pack, { write: opts.write !== false, preferred }); } catch { /* not configured or down */ }
   try { await (opts.emails ?? attachEmails)(contacts, { write: opts.write !== false }); } catch { /* leads still go out with LinkedIn */ }
   let noContact = 0;
   const leads: OppLead[] = [];
@@ -695,10 +705,31 @@ export async function rankOpportunityLeads(pack: Pack, opts: { now?: Date; write
   // the finders' monthly caps are small), and whatever stays unsure is dropped (lead.contact is the map's object)
   try { await (opts.upgrade ?? upgradeEmails)(contacts, out.map((l) => l.account.id), { write: opts.write !== false }); } catch { /* verifiers down: guesses are dropped below */ }
   keepSureEmails(contacts);
-  // who to reach on the signal's side (the tender's owner, the plant's builder), one search per signal company
-  try { await attachSignalContacts(out, pack, { now, ...(opts.signalContacts ? { deps: opts.signalContacts } : {}) }); } catch { /* table not migrated yet or search down: leads go out without them */ }
+  // nobody named, or nobody with a sure email: the company's own inbox and phone, so every lead has a way in
+  const unreached = out.filter((l) => { const c = contacts.get(l.account.id); return !c || ![c.person, ...(c.others ?? []).map((o) => o.person)].some((p) => p.email && isSureEmail(p.email)); });
+  try { const r = await (opts.reach ?? companyReach)(unreached.map((l) => l.account.id), { write: opts.write !== false }); for (const l of unreached) l.companyReach = r.get(l.account.id) ?? null; } catch { /* table not migrated yet or sites down */ }
+  // who to reach on the signal's side (the tender's owner, the plant's builder), one search per signal company; a public
+  // notice that prints its officer needs no search (that officer is who to ask)
+  try { await attachSignalContacts(out.filter((l) => !l.events[0]?.gov?.officer), pack, { now, ...(opts.signalContacts ? { deps: opts.signalContacts } : {}) }); } catch { /* table not migrated yet or search down: leads go out without them */ }
+  // public tenders: who won this kind of work before (rivals for a bidder, likely customers for a supplier)
+  try { await attachPrecedents(out, gated.checks, pack, { now, write: opts.write !== false, ...(opts.precedents ? { deps: opts.precedents } : {}) }); } catch { /* table not migrated yet or search down */ }
   try { await explainLeads(out, { ...(opts.explain !== undefined ? { llm: opts.explain } : {}) }); } catch { /* the template lines stand */ }
   return { leads: out, stats: { beneficiaries: byAccount.size, held, pool: pool.length, noContact, leads: out.length, proven: proven.proven, unproven: proven.unproven, fitChecks: proven.checks, eventChecks: gated.made, eventDropped: gated.dropped } };
+}
+
+// ------------------------------------------------------------------------------------------------ precedents
+
+/** Each public-tender lead's precedents, from its top event (in place). */
+export async function attachPrecedents(leads: OppLead[], checks: Map<string, EventCheck>, pack: Pack, opts: { now: Date; write: boolean; deps?: PrecedentDeps }): Promise<number> {
+  const gov = leads.filter((l) => l.events[0]?.gov?.kind);
+  if (!gov.length) return 0;
+  const { byUrl } = await precedentsFor(gov.map((l) => ({ url: l.events[0]!.url, check: checks.get(l.events[0]!.url), region: l.events[0]!.region ?? null })), pack, opts);
+  let n = 0;
+  for (const l of gov) {
+    const e = l.events[0]!, rows = precedentsForEvent(byUrl.get(e.url) ?? [], { url: e.url, winner: e.gov?.winner?.name ?? null });
+    if (rows.length) { l.precedents = rows; n++; }
+  }
+  return n;
 }
 
 // ------------------------------------------------------------------------------------------------ lead explanation
@@ -753,9 +784,9 @@ export async function gateLeads(cands: OppLead[], pack: Pack, opts: { now: Date;
     if (!roster) continue;
     const kept: OppLead["events"] = [];
     for (const e of c.events.slice(0, EVENTS_GATED)) {
-      const ck = checks.get(e.url), g = gateEvent(ck, op, roster, c.account.region, cfg.min_stage, e.region ?? null, op.roster, cfg.exclude_entity_industries);
+      const ck = checks.get(e.url), g = gateEvent(ck, op, roster, c.account.region, cfg.min_stage, e.region ?? null, op.roster, cfg.exclude_entity_industries, opts.now);
       if (!g.ok) { dropped[g.why] = (dropped[g.why] ?? 0) + 1; continue; }
-      kept.push({ ...e, strength: STAGE_STRENGTH[g.stage], need: g.need, stage: g.stage, happened: ck!.happened, stageQuote: ck!.stageQuote, factQuote: ck!.quote, entitySells: ck!.entitySells,
+      kept.push({ ...e, strength: STAGE_STRENGTH[g.stage], need: g.need, stage: g.stage, happened: ck!.happened, stageQuote: ck!.stageQuote, factQuote: ck!.quote, entitySells: ck!.entitySells, gov: ck!.gov ?? null,
         reasons: [...e.reasons.filter((r) => r.startsWith("based in")), `they will need ${g.need.what}`, `stage: ${g.stage}${ck!.stageQuote ? ` ("${ck!.stageQuote}")` : ""}`] });
     }
     if (!kept.length) continue;

@@ -26,6 +26,15 @@ export function normSupplier(s: string): string {
   return [...new Set(words)].sort().join(" ");
 }
 
+/** How much two supplier kinds share (pure): words in common after normalising, and that over all their words. */
+export function supplierOverlap(a: string, b: string): { shared: number; ratio: number } {
+  const x = new Set(normSupplier(a).split(" ").filter(Boolean)), y = new Set(normSupplier(b).split(" ").filter(Boolean));
+  const shared = [...x].filter((w) => y.has(w)).length, all = new Set([...x, ...y]).size;
+  return { shared, ratio: all ? shared / all : 0 };
+}
+/** a trade's supplier kind from its roster label ("Battery energy storage integrator (India)") */
+export const tradeSupplier = (label: string) => label.replace(/\s*\([^)]*\)\s*$/, "").trim();
+
 /** A need's trade id, in the place the work is (pure). Empty supplier words = no trade. */
 export function tradeId(n: Pick<EventNeed, "supplier" | "industry">, where: string): string | null {
   const k = normSupplier(n.supplier);

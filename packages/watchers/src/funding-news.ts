@@ -7,7 +7,9 @@
  */
 import { tavilySearch, tavilyToNews } from "./tavily.js";
 
-export interface NewsItem { title: string; url: string; postedAt: Date | null; outlet?: string }
+export interface NewsItem { title: string; url: string; postedAt: Date | null; outlet?: string;
+  /** the result's own snippet (Serper news; Tavily's content cut to ~300 characters), when given */
+  snippet?: string }
 
 /** A company named in a funding headline (newest story per company). */
 export interface FundedCompany { name: string; headline: string; url: string; postedAt: Date | null }
@@ -85,7 +87,7 @@ export function newsDate(s: string | undefined, now: Date): Date | null {
 }
 
 /** Serper news search (SERPER_API_KEY). One credit per call. */
-export function serperNews(opts: { apiKey: string; country: string; timeRange: "d" | "w" | "m"; now?: () => Date }) {
+export function serperNews(opts: { apiKey: string; country: string; timeRange: "d" | "w" | "m" | "y"; now?: () => Date }) {
   return async (q: string): Promise<NewsItem[]> => {
     const res = await fetch("https://google.serper.dev/news", {
       method: "POST",
@@ -100,7 +102,7 @@ export function serperNews(opts: { apiKey: string; country: string; timeRange: "
       if (fb) return tavilyToNews(fb, now);
       throw res instanceof Error ? res : new Error(`serper news -> ${res.status}`);
     }
-    const j = (await res.json()) as { news?: { title?: string; link?: string; date?: string; source?: string }[] };
-    return (j.news ?? []).flatMap((n) => (n.title && n.link ? [{ title: n.title, url: n.link, postedAt: newsDate(n.date, now), outlet: n.source }] : []));
+    const j = (await res.json()) as { news?: { title?: string; link?: string; date?: string; source?: string; snippet?: string }[] };
+    return (j.news ?? []).flatMap((n) => (n.title && n.link ? [{ title: n.title, url: n.link, postedAt: newsDate(n.date, now), outlet: n.source, ...(n.snippet ? { snippet: n.snippet.slice(0, 400) } : {}) }] : []));
   };
 }
