@@ -13,3 +13,4 @@ export * from "./signal-owners.js";
 export * from "./lead-explain.js";
 export * from "./precedent.js";
 export * from "./award-check.js";
+export * from "./tender-mail.js";

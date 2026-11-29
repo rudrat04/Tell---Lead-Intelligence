@@ -7,6 +7,7 @@ import { SHOWN_EVENTS, TOP_EVENTS } from "@tell/intel";
 import { getDb, deliveries, runs, eq, and, inArray, sql } from "@tell/db";
 import { assignDeliveryIds, enrichLink, enrichSignalLink, draftLink, fetchDraftRequests, ackDraftRequests } from "./label-links.js";
 import type { SignalPerson } from "@tell/intel";
+import { runTenderMail } from "./tender-mail.js";
 import { emailCells, fillColumnById, ensureLeadHeaders, type OppRow } from "./sheets.js";
 import { appendPendingLeads } from "./sheet-sync.js";
 import { sendTelegram, telegramConfigured, tgEsc, type TgMessage } from "./telegram.js";
@@ -450,7 +451,8 @@ async function awardNotices(pack: Pack, now: Date, real: boolean): Promise<{ msg
   return { msgs, mark: async () => { if (real) for (const u of done) await markAwardNotified(u, now); } };
 }
 
-export interface OppDigestResult extends Partial<OppRunStats> { status: "sent" | "dry" | "skipped" | "empty"; reason?: string; telegram?: number; sheetRows?: number; leads: number; shown?: OppLead[]; awardsSent?: number }
+export interface OppDigestResult extends Partial<OppRunStats> { status: "sent" | "dry" | "skipped" | "empty"; reason?: string; telegram?: number; sheetRows?: number; leads: number; shown?: OppLead[]; awardsSent?: number;
+  tenderMail?: { mails: number; tenders: number } | { skipped: string } }
 
 export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean; test?: boolean; skipCollect?: boolean; only?: "roster" | "events" | "match"; force?: boolean; again?: boolean }): Promise<OppDigestResult> {
   const { pack } = opts;
@@ -461,11 +463,13 @@ export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean;
     const [prior] = await db.select({ status: runs.status }).from(runs).where(eq(runs.idempotencyKey, key)).limit(1);
     if (prior?.status === "ok" && !opts.again) return { status: "skipped", reason: `already sent today (${key})`, leads: 0 };
   }
+  // tender alerts in your mailbox first: their tenders are today's signals too (facts, written on dry runs as well)
+  const tenderMail = !opts.skipCollect && (!opts.only || opts.only === "events") ? await runTenderMail(pack, { now }).catch(() => null) : null;
   // (the collection hands back the pack with today's trades in it; never spread into the counts: CI logs are public)
   const { pack: withT, ...collected } = opts.skipCollect ? { pack: withTrades(withTenderImports(pack), await activeTrades(pack, now)) } : await collectOpportunities(pack, { now, only: opts.only, force: opts.force });
-  if (opts.only) return { status: "dry", ...collected, leads: 0 };
+  if (opts.only) return { status: "dry", ...collected, leads: 0, ...(tenderMail?.status === "ok" ? { tenderMail: { mails: tenderMail.mails, tenders: tenderMail.tenders } } : {}) };
   const ranked = await rankOpportunityLeads(withT, { now, write: !opts.dryRun });
-  const base = { ...collected, ...ranked.stats, leads: ranked.leads.length };
+  const base = { ...collected, ...ranked.stats, leads: ranked.leads.length, ...(tenderMail ? { tenderMail: tenderMail.status === "ok" ? { mails: tenderMail.mails, tenders: tenderMail.tenders } : { skipped: tenderMail.reason ?? "" } } : {}) };
   if (opts.dryRun) return { status: "dry", ...base, shown: ranked.leads };
   // tenders you were sent that have since been awarded: the winner is the customer now
   const awards = pack.delivery.channels.includes("telegram") && telegramConfigured() ? await awardNotices(pack, now, real).catch(() => null) : null;

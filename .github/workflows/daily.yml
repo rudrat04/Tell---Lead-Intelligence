@@ -221,6 +221,8 @@ jobs:
           FIRECRAWL_API_KEY: ${{ secrets.FIRECRAWL_API_KEY }}
           FIT_DAILY_CAP_USD: ${{ vars.FIT_DAILY_CAP_USD || '0.06' }}
           FIT_CHECKS_PER_RUN: ${{ vars.FIT_CHECKS_PER_RUN || '50' }}
+          # tender alerts in the mailbox (GeM, state portals, tender services): the Gmail search that finds them (empty = built-in)
+          TENDER_MAIL_QUERY: ${{ vars.TENDER_MAIL_QUERY }}
           # the event fact-check (article read, quotes verified, stage, needs): Haiku, once per event URL
           EVENT_DAILY_CAP_USD: ${{ vars.EVENT_DAILY_CAP_USD || '0.06' }}
           # job posts for a new plant / site (opportunities kind jobs): JSearch, quota shared with sources.jsearch

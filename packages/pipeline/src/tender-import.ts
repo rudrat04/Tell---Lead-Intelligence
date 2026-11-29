@@ -66,10 +66,10 @@ const LABEL: Record<Field, string> = { id: "Tender no.", title: "Work", org: "Is
 
 /** The row as the text the fact-check reads (pure; exported for tests): every value as exported, one per line, so the
  *  check's quotes come from your export. */
-export function tenderText(t: TenderRow, region: string): string {
+export function tenderText(t: TenderRow, region: string, source = "a tender list exported from the procurement portal by the operator"): string {
   return [`${t.org ? `${t.org} has invited bids` : "Bids are invited"} for: ${t.title}.`,
     ...(Object.keys(LABEL) as Field[]).filter((f) => f !== "title" && f !== "url" && t.fields[f]).map((f) => `${LABEL[f]}: ${t.fields[f]}`),
-    `Country: ${region}`, "Source: a tender list exported from the procurement portal by the operator."].join("\n");
+    `Country: ${region}`, `Source: ${source}.`].join("\n");
 }
 
 /** The pack with the imported-tenders opportunity (pure): a signals collector with no roster, its events routed to
@@ -84,15 +84,29 @@ export function withTenderImports(pack: Pack): Pack {
 /** Store the tenders as events (re-importing the same tender updates it). The URL is the tender's own link when the
  *  export has one, else `import:tender:<key>` (never fetched). */
 export async function importTenders(rows: Record<string, string>[], opts: { region: string; now?: Date }): Promise<{ imported: number; skipped: number; closed: number }> {
-  const now = opts.now ?? new Date(), db = getDb();
+  const now = opts.now ?? new Date();
   const { tenders, skipped, closed } = tenderRows(rows, now);
+  await storeTenders(tenders, { ...opts, now });
+  return { imported: tenders.length, skipped, closed };
+}
+
+/** A tender from fields already found (an alert email's row), as a TenderRow (pure; exported for tests); null without a
+ *  title, or when it closed over CLOSED_GRACE_DAYS ago. */
+export function tenderFrom(fields: Partial<Record<Field, string>>, now: Date): TenderRow | null {
+  return tenderRows([Object.fromEntries(Object.entries(fields).map(([f, v]) => [COLUMNS[f as Field][0], v ?? ""]))], now).tenders[0] ?? null;
+}
+
+/** Store tenders as events of the import opportunity (re-storing the same tender updates it). */
+export async function storeTenders(tenders: TenderRow[], opts: { region: string; now?: Date; via?: "export" | "email" }): Promise<number> {
+  const now = opts.now ?? new Date(), db = getDb(), email = opts.via === "email";
   for (const t of tenders) {
-    const quote = `${t.title.slice(0, 200)}${t.org ? ` · ${t.org.slice(0, 120)}` : ""} (your tender export)`;
+    const quote = `${t.title.slice(0, 200)}${t.org ? ` · ${t.org.slice(0, 120)}` : ""} (${email ? "your tender alert" : "your tender export"})`;
     const at = t.publishedDay ? new Date(`${t.publishedDay}T00:00:00Z`) : now;
-    const facts = { region: opts.region, text: tenderText(t, opts.region), source: "import", bidEnd: t.bidEndDay };
+    const facts = { region: opts.region, text: tenderText(t, opts.region, email ? "a tender alert email the operator subscribed to" : undefined), source: email ? "email" : "import", bidEnd: t.bidEndDay };
     await db.insert(marketEvents).values({ opportunity: TENDER_IMPORT_OPP, key: t.key, entityName: t.org || "?", entityKey: t.org ? t.org.toLowerCase().replace(/[^a-z0-9]+/g, "") : null, owner: t.org || null,
       quote, url: t.url ?? `import:tender:${t.key.slice(7)}`, eventDate: at > now ? now : at, facts, firstSeenAt: now, lastSeenAt: now })
       .onConflictDoUpdate({ target: [marketEvents.opportunity, marketEvents.key], set: { lastSeenAt: now, quote: sql`excluded.quote`, facts: sql`excluded.facts` } });
   }
-  return { imported: tenders.length, skipped, closed };
+  return tenders.length;
 }
+export type TenderField = Field;
