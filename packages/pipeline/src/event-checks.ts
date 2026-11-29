@@ -4,7 +4,7 @@ import { HaikuClient, checkEvent, stageRank, needsFor, pickNeed, tradeTerms, bid
 import { getDb, eventChecks, awardWatch, inArray, and, eq, gte } from "@tell/db";
 import { neonUsage, type UsageStore } from "./usage.js";
 import { tradeId, isTrade, supplierOverlap, tradeSupplier } from "./trades.js";
-import { findNoticePdf, thinCard } from "./notice-pdf.js";
+import { findNoticePdf, findSecondReport, thinCard } from "./notice-pdf.js";
 
 /**
  * The fact-check of each news / signal event (extract/event-check.ts), done once per URL and cached in event_checks:
@@ -21,6 +21,8 @@ export interface EventCheckDeps {
   readPdf?: ((url: string) => Promise<{ text: string } | null>) | null;
   /** the notice from the public body's own site (pipeline/notice-pdf.ts findNoticePdf); null = off */
   notice?: ((t: { body: string; region: string | null; gov: GovFacts }) => Promise<{ url: string; text: string } | null>) | null;
+  /** another outlet's report of the same tender (pipeline/notice-pdf.ts findSecondReport); null = off */
+  second?: ((t: { url: string; body: string; region: string | null; gov: GovFacts }) => Promise<{ url: string; text: string } | null>) | null;
   usage?: UsageStore;
 }
 export interface EventToCheck { url: string; quote: string; entityName: string; entityAbout?: string | null }
@@ -55,6 +57,8 @@ export async function eventChecksFor(evs: EventToCheck[], pack: Pack, opts: { no
   const read = opts.deps?.read ?? ((u: string) => (/\.pdf(\?|$)/i.test(u) ? readPdf(u) : readArticle(u)));
   const pdf = opts.deps?.readPdf === undefined ? readPdf : opts.deps.readPdf;
   let pdfsLeft = Number(process.env.PDF_PER_RUN ?? 10), authorityLeft = Number(process.env.AUTHORITY_PDF_PER_RUN ?? 5);
+  let secondLeft = Number(process.env.SECOND_REPORT_PER_RUN ?? 5);
+  const second = opts.deps?.second === undefined ? (t: { url: string; body: string; region: string | null; gov: GovFacts }) => findSecondReport(t, { usage }) : opts.deps.second;
   const notice = opts.deps?.notice === undefined ? (t: { body: string; region: string | null; gov: GovFacts }) => findNoticePdf(t, opts.now, { usage }) : opts.deps.notice;
   const industries = industriesOf(pack), groups = groupsOf(pack);
   let made = 0, failed = 0, inRow = 0, lastError: string | null = null;
@@ -84,8 +88,20 @@ export async function eventChecksFor(evs: EventToCheck[], pack: Pack, opts: { no
       authorityLeft--;
       const n = await notice({ body: c.gov.body || e.entityName, region: c.where, gov: c.gov }).catch(() => null);
       if (n) {
-        const c2 = await checkEvent(llm, { headline: e.quote, entity: e.entityName, entityAbout: e.entityAbout ?? null, article: `${article?.text ?? e.quote}\n\nTender notice (PDF, from the public body's own site):\n${n.text}`, industries, groups }).catch(() => null);
-        if (c2?.verdict === "ok" && c2.gov) c = c2;
+        const text = `${article?.text ?? e.quote}\n\nTender notice (PDF, from the public body's own site):\n${n.text}`;
+        const c2 = await checkEvent(llm, { headline: e.quote, entity: e.entityName, entityAbout: e.entityAbout ?? null, article: text, industries, groups }).catch(() => null);
+        if (c2?.verdict === "ok" && c2.gov) { c = c2; article = { text }; }
+      }
+    }
+    // still thin: another outlet's report of the same tender (provably the same: it shares the tender no., the size or
+    // the bid date), and the check made again with both
+    if (c?.verdict === "ok" && c.gov && thinCard(c.gov) && second && secondLeft > 0) {
+      secondLeft--;
+      const r = await second({ url: e.url, body: c.gov.body || e.entityName, region: c.where, gov: c.gov }).catch(() => null);
+      if (r) {
+        const text = `${article?.text ?? e.quote}\n\nAnother report of the same tender:\n${r.text}`;
+        const c3 = await checkEvent(llm, { headline: e.quote, entity: e.entityName, entityAbout: e.entityAbout ?? null, article: text, industries, groups }).catch(() => null);
+        if (c3?.verdict === "ok" && c3.gov) c = c3;
       }
     }
     if (llm.spent != null) await usage.addSpend("haiku_event", llm.spent - before, cap);

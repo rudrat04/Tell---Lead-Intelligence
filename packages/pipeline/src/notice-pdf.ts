@@ -1,5 +1,5 @@
-import { serperOrganic, readPdf, readArticle } from "@tell/watchers";
-import type { GovFacts } from "@tell/extract";
+import { serperOrganic, serperNews, readPdf, readArticle } from "@tell/watchers";
+import { parseDay, namesTender, type GovFacts } from "@tell/extract";
 import type { UsageStore } from "./usage.js";
 
 /**
@@ -87,6 +87,64 @@ export async function findNoticePdf(t: { body: string; region: string | null; go
       const d = await pdf(u).catch(() => null);
       if (d && pdfMatches(d.text, want, now)) return { url: u, text: d.text };
     }
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------------------------------------ a second report
+
+/**
+ * Another outlet's report of the same tender, when the card is still thin after the body's own site: one news search
+ * ("<body> <kind> tender", past month), headlines about a tender (not an award) that name the body or its size, at
+ * most 2 articles read (robots respected), and one used only when it is provably the same tender (`sameTender`: it
+ * carries a hard fact the first card has: the tender no., the size, or the bid date). Caps: SECOND_REPORT_PER_RUN (5)
+ * a run, SECOND_REPORT_PER_DAY (8) searches (usage_daily "serper_second_report").
+ */
+
+/** every date a text prints, as YYYY-MM-DD (pure; exported for tests) */
+export function datesIn(text: string): string[] {
+  const out = new Set<string>();
+  const rx = /\b\d{1,2}(?:st|nd|rd|th)?[ -]?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?[ -]\d{4}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}(?:st|nd|rd|th)?,? \d{4}\b|\b\d{1,2}[./-]\d{1,2}[./-]\d{4}\b|\b\d{4}-\d{2}-\d{2}\b/gi;
+  for (const m of text.match(rx) ?? []) { const d = parseDay(m); if (d) out.add(d); }
+  return [...out];
+}
+
+/** Is this report about the same tender as the card? (pure; exported for tests) It must carry one hard fact the card
+ *  already has: the tender no., the size, or the bid date. A card with none of them can't be matched: no second report. */
+export function sameTender(text: string, card: { tenderId?: string | null; quantity?: string | null; bidDueDay?: string | null }): boolean {
+  const low = text.toLowerCase().replace(/\s+/g, " ");
+  if (card.tenderId && card.tenderId.length >= 4 && low.includes(card.tenderId.toLowerCase())) return true;
+  const sizes = (card.quantity ?? "").match(/\d[\d,.]*\s*(mw|mwh|gw|gwh|kw|kwh|km|mld|tpd|beds?|units?|mt|tonnes?)\b/gi) ?? [];
+  if (sizes.some((q) => low.includes(q.toLowerCase().replace(/\s+/g, " ")) || low.includes(q.toLowerCase().replace(/\s+/g, "")))) return true;
+  return !!card.bidDueDay && datesIn(text).includes(card.bidDueDay);
+}
+
+const AWARD_WORDS = /\b(wins?|won|bags?|awards?|awarded|secures?|bagged|L1|lowest bidder|results?)\b/i;
+const TENDER_WORDS = /\b(tender|bids?|bidding|rfp|rfs|rfq|eoi|invites?|floats?|issues?)\b/i;
+
+export interface SecondReportDeps {
+  news?: ((q: string, gl: string) => Promise<{ title: string; url: string; snippet?: string }[]>) | null;
+  article?: (url: string) => Promise<{ text: string } | null>;
+  usage: UsageStore;
+}
+
+/** Another report of the same tender from the news, or null (none found, not provably the same, caps spent). */
+export async function findSecondReport(t: { url: string; body: string; region: string | null; gov: GovFacts }, deps: SecondReportDeps): Promise<{ url: string; text: string } | null> {
+  const key = process.env.SERPER_API_KEY;
+  const news = deps.news === undefined ? (key ? (q: string, gl: string) => serperNews({ apiKey: key, country: gl, timeRange: "m" })(q) : null) : deps.news;
+  const gl = GL[t.region ?? ""], card = t.gov.tender;
+  if (!news || !gl || !card || !(card.tenderId || card.quantity || card.bidDueDay)) return null;
+  const perDay = Number(process.env.SECOND_REPORT_PER_DAY ?? 8);
+  if ((await deps.usage.spentToday("serper_second_report")) >= perDay) return null;
+  await deps.usage.addSpend("serper_second_report", 1, perDay);
+  const items = await news(`${t.body} ${t.gov.kind} tender`, gl).catch(() => []);
+  const tender = { issuer: t.body, kind: t.gov.kind, quantity: card.quantity || null };
+  const same = (u: string) => u.replace(/^https?:\/\/(www\.)?/, "").replace(/[?#].*$/, "").replace(/\/$/, "");
+  const picks = items.filter((i) => same(i.url) !== same(t.url) && TENDER_WORDS.test(i.title) && !AWARD_WORDS.test(i.title) && namesTender(`${i.title}\n${i.snippet ?? ""}`, tender)).slice(0, 2);
+  const read = deps.article ?? readArticle;
+  for (const p of picks) {
+    const a = await read(p.url).catch(() => null);
+    if (a && sameTender(`${p.title}\n${a.text}`, card)) return { url: p.url, text: `${p.title}\n${a.text}`.slice(0, 6000) };
   }
   return null;
 }

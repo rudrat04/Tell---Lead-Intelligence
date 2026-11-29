@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { officialHost, pdfMatches, thinCard, findNoticePdf, onPortal } from "./notice-pdf.js";
+import { officialHost, pdfMatches, thinCard, findNoticePdf, onPortal, datesIn, sameTender, findSecondReport } from "./notice-pdf.js";
 import type { GovFacts } from "@tell/extract";
 
 const NOW = new Date("2026-11-29T00:00:00Z");
@@ -43,5 +43,36 @@ describe("the notice from the public body's own site", () => {
       pdf: async (u) => (pdfs[u] ? { text: pdfs[u]! } : null),
     });
     expect(r?.url).toBe("https://npcl.org/nit-14.pdf");
+  });
+});
+
+describe("a second report of the same tender", () => {
+  const card = { tenderId: "", quantity: "", bidDueDay: "2026-12-04" };
+  it("reads every date a report prints", () => {
+    expect(datesIn("Bids are due by December 4, 2026; the pre-bid meeting is on 25/11/2026 and results by 2027-01-10.")).toEqual(["2026-12-04", "2026-11-25", "2027-01-10"]);
+  });
+  it("is the same tender only by a hard fact the card has", () => {
+    expect(sameTender("The last date for submission is 4 Dec 2026 for the 41 MW/102.5 MWh projects.", card)).toBe(true);
+    expect(sameTender("The last date for submission is 18 Dec 2026.", card)).toBe(false);
+    expect(sameTender("Projects of 41 MW/102.5 MWh", { quantity: "41 MW/102.5 MWh" })).toBe(true);
+    expect(sameTender("Projects of 41 MW", {})).toBe(false);
+  });
+  it("searches the news, skips the first article and awards, keeps a report that shares a fact", async () => {
+    let n = 0; const usage = { spentToday: async () => n, addSpend: async (_: string, x: number) => { n += x; } };
+    const g: GovFacts = { ...gov, tender: { ...gov.tender!, quantity: "", bidDueDay: "2026-12-04" } };
+    const texts: Record<string, string> = {
+      "https://b.example/other": "Bids for 20 MW storage close on 18 December 2026.",
+      "https://c.example/same": "Northwind Power Corporation invited bids for 41 MW/102.5 MWh of storage. Bids close on December 4, 2026.",
+    };
+    const r = await findSecondReport({ url: "https://a.example/first", body, region: "India", gov: g }, { usage,
+      news: async () => [
+        { title: "Northwind Power Corporation invites bids for storage", url: "https://a.example/first" },
+        { title: "Fabrikam wins Northwind Power Corporation storage tender", url: "https://x.example/award" },
+        { title: "Northwind Power Corporation invites bids for 20 MW storage", url: "https://b.example/other" },
+        { title: "Northwind Power Corporation floats tender for 41 MW/102.5 MWh battery storage", url: "https://c.example/same" },
+      ],
+      article: async (u) => (texts[u] ? { text: texts[u]! } : null) });
+    expect(r?.url).toBe("https://c.example/same");
+    expect(await findSecondReport({ url: "u", body, region: "India", gov: { ...g, tender: { ...g.tender!, bidDueDay: null } } }, { usage, news: async () => [], article: async () => null })).toBeNull();
   });
 });
