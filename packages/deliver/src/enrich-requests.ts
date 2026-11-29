@@ -41,7 +41,7 @@ export async function runEnrichRequests(pack: Pack): Promise<{ status: "ok" | "s
           out.signalFound = (out.signalFound ?? 0) + found;
           put(req.d, { "Signal-side contact": `${ctx.signal.entity}: ${signalSideText(r.people)}`, "Signal-side email": found ? `done: ${found} of ${r.people.length} verified` : r.domain ? "no verified address" : "their website wasn't found" } as LeadRow);
           await getDb().update(deliveries).set({ context: { ...ctx, signal: { ...ctx.signal, people: r.people } } }).where(eq(deliveries.id, req.d));
-          tg.push({ text: [`🔎 <b>${tgEsc(ctx.signal.full)}</b> (the signal's side, for ${tgEsc(ctx.company)})`,
+          tg.push({ text: [`🔎 <b>${tgEsc(ctx.signal.full)}</b> (${ctx.signal.side === "winner" ? "the tender's winner" : "the signal's side"}, for ${tgEsc(ctx.company)})`,
             ...r.people.map((p) => `• ${tgEsc(p.name)}, ${tgEsc(p.role)}: ${p.email ? `✉️ ${tgEsc(p.email.address)} (verified)` : "no verified address"}`),
             ...(r.domain ? [] : ["Their website wasn't found, so no address could be checked."])].join("\n") });
         } catch { continue; /* left queued for the next run */ }

@@ -25,7 +25,7 @@ export async function attachSignalContacts<L extends { opportunity: { kind: stri
 ): Promise<{ companies: number; searched: number; found: number; skipped?: string }> {
   const cfg = pack.opportunities.signal_contacts, now = opts.now ?? new Date();
   if (!cfg.enabled) return { companies: 0, searched: 0, found: 0, skipped: "off" };
-  const want = new Map<string, { name: string; full: string; topic: string | null; words: string[]; owner: OwnerInput }>();
+  const want = new Map<string, PeopleWant>();
   for (const l of leads) {
     const e = l.events[0];
     if (l.opportunity.kind === "usaspending_expiring" || !e?.entityName) continue;
@@ -36,39 +36,8 @@ export async function attachSignalContacts<L extends { opportunity: { kind: stri
       owner: { company: e.entityName, happened: e.happened || e.quote || "", need: e.need?.what ?? null, sells: e.entitySells ?? null, text: [e.factQuote, e.stageQuote].filter(Boolean).join(" ") } });
   }
   if (!want.size) return { companies: 0, searched: 0, found: 0 };
-  const db = getDb();
-  const found = new Map<string, SignalPerson[]>(), owners = new Map<string, SignalOwners | null>();
-  for (const r of await db.select().from(signalContacts).where(inArray(signalContacts.entityKey, [...want.keys()]))) {
-    if (now.getTime() - r.searchedAt.getTime() < cfg.refresh_days * DAY) { found.set(r.entityKey, (r.people as SignalPerson[]) ?? []); owners.set(r.entityKey, (r.owner as SignalOwners | null) ?? null); }
-  }
-  // who owns the purchase there (department, titles, place): Haiku, inside OWNERS_DAILY_CAP_USD
-  const cap = Number(process.env.OWNERS_DAILY_CAP_USD ?? 0.02);
-  let llm = opts.deps?.llm;
-  if (llm === undefined) { const left = cap - (await (opts.deps?.usage ?? neonUsage()).spentToday(OWNERS_USAGE)); llm = process.env.ANTHROPIC_API_KEY && left > 0.001 ? new HaikuClient({ capUsd: left }) : null; }
   const search = opts.deps?.search === undefined ? (process.env.EXA_API_KEY ? exaPeopleSearch() : null) : opts.deps.search;
-  const usage = opts.deps?.usage ?? neonUsage();
-  const rx = cfg.patterns.map(toRegex);
-  let searched = 0;
-  if (search) {
-    for (const [k, w] of want) {
-      if (found.has(k)) continue;
-      if (searched >= cfg.per_run || (await usage.spentToday(USAGE)) >= cfg.per_run) break;
-      await usage.addSpend(USAGE, 1, cfg.per_run);
-      searched++;
-      let owner: SignalOwners | null = null;
-      if (llm) {
-        const before = llm.spent ?? 0;
-        owner = await signalOwners(llm, { ...w.owner, company: w.full }).catch(() => null);
-        if (llm.spent != null) await usage.addSpend(OWNERS_USAGE, llm.spent - before, cap);
-      }
-      let people: SignalPerson[];
-      try { people = pickSignalPeople(await search.search(signalContactQuery(w.full, owner?.titles ?? cfg.titles, owner ? null : w.topic, owner?.location), 15), [w.name, w.full], rx, 3, w.words, owner?.titles ?? []); }
-      catch { continue; } // search down or out of credit: not cached, tried again next run
-      found.set(k, people); owners.set(k, owner);
-      await db.insert(signalContacts).values({ entityKey: k, entityName: w.name, people, owner, searchedAt: now })
-        .onConflictDoUpdate({ target: signalContacts.entityKey, set: { entityName: w.name, people, owner, searchedAt: now } });
-    }
-  }
+  const { found, owners, searched } = await peopleAt(want, pack, { now, deps: opts.deps, usageKey: USAGE, perRun: cfg.per_run, owners: true });
   let n = 0;
   for (const l of leads) {
     const e = l.events[0];
@@ -77,6 +46,95 @@ export async function attachSignalContacts<L extends { opportunity: { kind: stri
     if (ps?.length) { l.signalContacts = ps; l.signalEntity = want.get(k!)?.full ?? e!.entityName; l.signalOwner = owners.get(k!) ?? null; n++; }
   }
   return { companies: want.size, searched, found: n, ...(search ? {} : { skipped: "EXA_API_KEY not set" }) };
+}
+
+/** A company a supplier sells to on a public tender: the winner the notice or the award watch names, or a company that
+ *  won similar tenders (a likely bidder, never claimed to be bidding). */
+export interface Customer { name: string; domain?: string | null; relation: "winner" | "won_similar"; people: SignalPerson[] }
+const CUSTOMER_USAGE = "exa_customer_contacts";
+/** past winners searched per lead when nobody has won yet */
+export const CUSTOMERS_PER_LEAD = 3;
+type CustEv = { url: string; need?: { what: string; role?: string }; gov?: { winner: { name: string } | null } | null };
+
+/**
+ * Who a supplier sells to on a public tender (`via_winner` needs): people at the winner when one is named, else at up
+ * to CUSTOMERS_PER_LEAD companies that won similar tenders (pipeline/precedents.ts). Same people search and cache as
+ * the signal side (`peopleAt`), its own budget: CUSTOMER_CONTACTS_PER_RUN (4) a run and a day (usage_daily
+ * "exa_customer_contacts"). A named winner also takes the signal side's place (`signalContacts`, `signalEntity`,
+ * `signalSide: "winner"`), so its Find emails button looks up the winner's people. Mutates the leads; counts only.
+ */
+export async function attachCustomerContacts<L extends { events: CustEv[]; precedents?: { winner: string; domain?: string | null }[]; customers?: Customer[]; signalContacts?: SignalPerson[]; signalEntity?: string; signalSide?: "winner" }>(
+  leads: L[], pack: Pack, opts: { now?: Date; deps?: SignalContactDeps } = {},
+): Promise<{ companies: number; searched: number; found: number }> {
+  const cfg = pack.opportunities.signal_contacts, now = opts.now ?? new Date();
+  const plan = new Map<L, { name: string; domain: string | null; relation: Customer["relation"] }[]>();
+  const want = new Map<string, PeopleWant>();
+  for (const l of leads) {
+    const e = l.events[0];
+    if (!e?.gov || e.need?.role !== "via_winner") continue;
+    const cs = e.gov.winner ? [{ name: e.gov.winner.name, domain: null, relation: "winner" as const }]
+      : (l.precedents ?? []).slice(0, CUSTOMERS_PER_LEAD).map((p) => ({ name: p.winner, domain: p.domain ?? null, relation: "won_similar" as const }));
+    if (!cs.length) continue;
+    plan.set(l, cs);
+    for (const c of cs) { const k = entityKey(c.name); if (k.length >= 3 && !want.has(k)) want.set(k, { name: c.name, full: c.name, topic: e.need.what, words: topicWords(e.need.what, undefined) }); }
+  }
+  // (search off: the names still show)
+  const { found, searched } = cfg.enabled && want.size ? await peopleAt(want, pack, { now, deps: opts.deps, usageKey: CUSTOMER_USAGE, perRun: Number(process.env.CUSTOMER_CONTACTS_PER_RUN ?? 4), owners: false })
+    : { found: new Map<string, SignalPerson[]>(), searched: 0 };
+  let n = 0;
+  for (const [l, cs] of plan) {
+    l.customers = cs.map((c) => ({ ...c, people: found.get(entityKey(c.name)) ?? [] }));
+    const w = l.customers.find((c) => c.relation === "winner");
+    if (w?.people.length) { l.signalContacts = w.people; l.signalEntity = w.name; l.signalSide = "winner"; }
+    if (l.customers.some((c) => c.people.length)) n++;
+  }
+  return { companies: want.size, searched, found: n };
+}
+
+export interface PeopleWant { name: string; full: string; topic: string | null; words: string[]; owner?: OwnerInput }
+
+/**
+ * People at each company who deal with what it buys (procurement, purchase, projects, contracts), one people search per
+ * company, cached in `signal_contacts` by entity key for `signal_contacts.refresh_days` (an empty answer is cached too),
+ * at most `perRun` new searches a run and a day under `usageKey`. With `owners`, Haiku first names the department and
+ * titles from the event (signal companies); without it the pack's titles and the need's topic are searched.
+ */
+export async function peopleAt(want: Map<string, PeopleWant>, pack: Pack, opts: { now: Date; deps?: SignalContactDeps; usageKey: string; perRun: number; owners: boolean }): Promise<{ found: Map<string, SignalPerson[]>; owners: Map<string, SignalOwners | null>; searched: number }> {
+  const cfg = pack.opportunities.signal_contacts, now = opts.now;
+  const db = getDb();
+  const found = new Map<string, SignalPerson[]>(), owners = new Map<string, SignalOwners | null>();
+  if (!want.size) return { found, owners, searched: 0 };
+  for (const r of await db.select().from(signalContacts).where(inArray(signalContacts.entityKey, [...want.keys()]))) {
+    if (now.getTime() - r.searchedAt.getTime() < cfg.refresh_days * DAY) { found.set(r.entityKey, (r.people as SignalPerson[]) ?? []); owners.set(r.entityKey, (r.owner as SignalOwners | null) ?? null); }
+  }
+  const usage = opts.deps?.usage ?? neonUsage();
+  // who owns the purchase there (department, titles, place): Haiku, inside OWNERS_DAILY_CAP_USD
+  const cap = Number(process.env.OWNERS_DAILY_CAP_USD ?? 0.02);
+  let llm = opts.owners ? opts.deps?.llm : null;
+  if (llm === undefined) { const left = cap - (await usage.spentToday(OWNERS_USAGE)); llm = process.env.ANTHROPIC_API_KEY && left > 0.001 ? new HaikuClient({ capUsd: left }) : null; }
+  const search = opts.deps?.search === undefined ? (process.env.EXA_API_KEY ? exaPeopleSearch() : null) : opts.deps.search;
+  const rx = cfg.patterns.map(toRegex);
+  let searched = 0;
+  if (!search) return { found, owners, searched };
+  for (const [k, w] of want) {
+    if (found.has(k)) continue;
+    if (searched >= opts.perRun || (await usage.spentToday(opts.usageKey)) >= opts.perRun) break;
+    await usage.addSpend(opts.usageKey, 1, opts.perRun);
+    searched++;
+    let owner: SignalOwners | null = null;
+    if (llm && w.owner) {
+      const before = llm.spent ?? 0;
+      owner = await signalOwners(llm, { ...w.owner, company: w.full }).catch(() => null);
+      if (llm.spent != null) await usage.addSpend(OWNERS_USAGE, llm.spent - before, cap);
+    }
+    let people: SignalPerson[];
+    try { people = pickSignalPeople(await search.search(signalContactQuery(w.full, owner?.titles ?? cfg.titles, owner ? null : w.topic, owner?.location), 15), [w.name, w.full], rx, 3, w.words, owner?.titles ?? []); }
+    catch { continue; } // search down or out of credit: not cached, tried again next run
+    found.set(k, people); owners.set(k, owner);
+    await db.insert(signalContacts).values({ entityKey: k, entityName: w.name, people, owner, searchedAt: now })
+      .onConflictDoUpdate({ target: signalContacts.entityKey, set: { entityName: w.name, people, owner, searchedAt: now } });
+  }
+  return { found, owners, searched };
 }
 
 // ------------------------------------------------------------------------------------------------ emails on a click

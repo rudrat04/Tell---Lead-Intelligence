@@ -1,5 +1,6 @@
 import type { Pack } from "@tell/config";
-import { collectOpportunities, rankOpportunityLeads, reachText, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, type OppLead, type OppRunStats } from "@tell/pipeline";
+import { collectOpportunities, rankOpportunityLeads, reachText, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, pendingAwards, markAwardNotified, peopleAt, type OppLead, type OppRunStats, type PendingAward } from "@tell/pipeline";
+import { entityKey } from "@tell/intel";
 import { WriterClient, HaikuClient, writerEffort, writeOpportunityDraft, type OppDraftInput, type LlmClient, type GovFacts, type Precedent } from "@tell/extract";
 import { firstName, type Contact } from "@tell/people";
 import { SHOWN_EVENTS, TOP_EVENTS } from "@tell/intel";
@@ -35,8 +36,12 @@ export interface OppContext {
   /** the event kind (contract recompete vs news / signal), so the draft speaks about it the right way */
   kindOf?: string;
   draft?: { subject: string; body: string; at: string } | null;
-  /** the people at the signal's company (its headline name, its full name), for the signal-side Find email click */
-  signal?: { entity: string; full: string; people: SignalPerson[] } | null;
+  /** the people at the signal's company (its headline name, its full name), for the signal-side Find email click;
+   *  side "winner" = a public tender's winner, whose people its suppliers sell to */
+  signal?: { entity: string; full: string; people: SignalPerson[]; side?: "winner" } | null;
+  /** public tenders: how this business wins it (bid / sell to the winner), for the award notice */
+  role?: "direct" | "via_winner";
+  gov?: boolean;
 }
 
 const MAX_EVENTS = SHOWN_EVENTS;
@@ -186,7 +191,10 @@ export function oppBrief(l: OppLead, now: Date): string {
     "5. WHO TO REACH",
     ...(reachList(l.contact).length ? reachList(l.contact).map((p) => `- ${personText(p)}`) : ["nobody named yet"]),
     ...(reachText(l.companyReach) ? [`Company: ${reachText(l.companyReach)}`] : []),
-    ...(l.signalContacts?.length && e0?.entityName ? ["", `On the signal's side (${l.signalEntity ?? e0.entityName}${l.signalOwner?.department ? `, ${l.signalOwner.department}` : ""}${l.signalOwner?.location ? `, ${l.signalOwner.location}` : ""}):`,
+    ...((l.customers ?? []).some((c) => c.relation === "won_similar") ? ["", "Likely buyers (won similar tenders, not a claim they are bidding):",
+      ...(l.customers ?? []).filter((c) => c.relation === "won_similar").map((c) => `- ${c.name}${c.domain ? ` (${c.domain})` : ""}${c.people.length ? `: ${signalSideText(c.people)}` : ""}`)] : []),
+    ...(l.signalContacts?.length && l.signalSide === "winner" ? ["", `At the winner, ${l.signalEntity}:`, ...l.signalContacts.map((p) => `- ${p.name}, ${p.role}${p.email ? ` · ${p.email.address} (verified)` : ""}${p.linkedin ? ` (${p.linkedin})` : ""}`)] : []),
+    ...(l.signalContacts?.length && e0?.entityName && l.signalSide !== "winner" ? ["", `On the signal's side (${l.signalEntity ?? e0.entityName}${l.signalOwner?.department ? `, ${l.signalOwner.department}` : ""}${l.signalOwner?.location ? `, ${l.signalOwner.location}` : ""}):`,
       ...l.signalContacts.map((p) => `- ${p.name}, ${p.role}${p.email ? ` · ${p.email.address} (verified)` : ""}${p.linkedin ? ` (${p.linkedin})` : ""}`)] : []),
   ].join("\n");
 }
@@ -207,7 +215,7 @@ export function oppSheetRow(l: OppLead, day: string, now: Date, links: { enrich?
     Score: l.score.line, Timing: timingLine(l, now), Region: a.region ?? "",
     Person: c?.person.name ?? "", Role: c?.person.role ?? "", LinkedIn: c?.person.linkedin ?? "", ...(others.length ? { "Other contacts": others.join("\n") } : {}),
     ...(reachText(l.companyReach) ? { "Company contact": reachText(l.companyReach) } : {}),
-    ...(l.signalContacts?.length ? { "Signal-side contact": `${e0?.entityName ? `${e0.entityName}: ` : ""}${signalSideText(l.signalContacts)}`,
+    ...(l.signalContacts?.length ? { "Signal-side contact": `${l.signalSide === "winner" ? `Winner, ${l.signalEntity}: ` : e0?.entityName ? `${e0.entityName}: ` : ""}${signalSideText(l.signalContacts)}`,
       ...(links.enrichSignal && l.signalContacts.some((p) => !p.email) ? { "Signal-side email": links.enrichSignal } : {}) } : {}),
     ...(cells.Email ? { Email: cells.Email, Verified: cells.Verified } : {}),
     ...(links.enrich && c && reachList(c).some((p) => !sureEmail(p)) ? { "Enrich email": links.enrich } : {}),
@@ -257,8 +265,18 @@ function precedentBlock(l: OppLead): string[] {
 function signalPeopleBlock(l: OppLead): string[] {
   if (!l.signalContacts?.length) return [];
   const where = [l.signalOwner?.department, l.signalOwner?.location].filter(Boolean).join(" · ");
+  if (l.signalSide === "winner") return [`🏆 <b>Who to reach at the winner, ${tgEsc(l.signalEntity ?? "")}</b>`, "<i>procurement and projects: they buy what the work needs</i>",
+    ...l.signalContacts.map((p) => personTg(p, p.email ?? null))];
   return [`🤝 <b>Who owns it at ${tgEsc(l.signalEntity ?? l.events[0]?.entityName ?? "the signal's company")}</b>`, ...(where ? [`<i>${tgEsc(where)}</i>`] : []),
     ...l.signalContacts.map((p) => personTg(p, p.email ?? null))];
+}
+/** No winner yet: the companies that won similar tenders, with their people (pure). Likely bidders, never claimed to
+ *  be bidding: a supplier pitches them before the award. */
+function customersBlock(l: OppLead): string[] {
+  const cs = (l.customers ?? []).filter((c) => c.relation === "won_similar");
+  if (!cs.length) return [];
+  return ["🎯 <b>Likely buyers: companies that won similar tenders</b>", "<i>they are the usual bidders; pitch them before the award</i>",
+    ...cs.flatMap((c) => [`• <b>${tgEsc(c.name)}</b>${c.domain ? ` · ${tgEsc(c.domain)}` : ""}`, ...c.people.map((p) => `   ${personTg(p, p.email ?? null)}`)])];
 }
 
 /** One lead as a Telegram message (pure; exported for tests): who can benefit and why, the play, the next step, the
@@ -268,7 +286,7 @@ export function oppMessage(l: OppLead, deliveryId: string | null, now: Date, tes
   const facts = [a.region, a.sizeBand && `${a.sizeBand} people`, a.domain].filter(Boolean).map((x) => tgEsc(String(x))).join(" · ");
   const people = reachList(c);
   const lines = [
-    ...(compact ? [] : [...signalBlock([l], now), ...(l.events[0]?.need ? ["", "🛒 <b>What it makes them buy</b>", `• ${tgEsc(l.events[0].need.what)}`] : []), ...(l.signalContacts?.length ? ["", ...signalPeopleBlock(l)] : []), ...(l.precedents?.length ? ["", ...precedentBlock(l)] : []), "", "━━━━━━━━━━", ""]),
+    ...(compact ? [] : [...signalBlock([l], now), ...(l.events[0]?.need ? ["", "🛒 <b>What it makes them buy</b>", `• ${tgEsc(l.events[0].need.what)}`] : []), ...(l.signalContacts?.length ? ["", ...signalPeopleBlock(l)] : []), ...(l.precedents?.length ? ["", ...precedentBlock(l)] : []), ...(customersBlock(l).length ? ["", ...customersBlock(l)] : []), "", "━━━━━━━━━━", ""]),
     `🏭 <b>${tgLink(`https://${a.domain}`, a.name ?? a.domain)}</b>`,
     ...(facts ? [`<i>${facts}</i>`] : []),
     ...(a.description ? [tgEsc(a.description)] : []),
@@ -345,7 +363,8 @@ async function earlierSends(urls: string[], before: Date): Promise<Map<string, E
 /** The signal on its own message (pure; exported for tests): the signal, its strength, what it makes them buy, who owns
  *  it there, and the businesses below it that can act on it. */
 export function signalMessage(group: OppLead[], now: Date, earlier?: EarlierSend): TgMessage {
-  const l = group[0]!;
+  // the people shown: the signal side's (the first lead that has them; a tender's winner when its suppliers carry it)
+  const l = group.find((x) => x.signalContacts?.length) ?? group[0]!;
   const needs = [...new Set(group.map((x) => x.events[0]?.need?.what).filter((x): x is string => !!x))];
   return { text: [
     ...signalBlock(group, now),
@@ -353,6 +372,7 @@ export function signalMessage(group: OppLead[], now: Date, earlier?: EarlierSend
     ...(needs.length ? ["", "🛒 <b>What it makes them buy</b>", ...needs.map((n) => `• ${tgEsc(n)}`)] : []),
     ...(l.signalContacts?.length ? ["", ...signalPeopleBlock(l)] : []),
     ...(l.precedents?.length ? ["", ...precedentBlock(l)] : []),
+    ...(() => { const c = group.find((x) => customersBlock(x).length); return c ? ["", ...customersBlock(c)] : []; })(),
     "",
     `🏭 <b>${group.length} business${group.length === 1 ? "" : "es"} can act on it</b> (one message each below)`,
     ...group.map((x, i) => `${i + 1}. ${tgEsc(x.account.name ?? x.account.domain)}${x.events[0]?.need?.what ? ` <i>· ${tgEsc(short(x.events[0].need.what, 50))}</i>` : ""}${x.events[0]?.gov ? ` <i>· ${x.events[0].need?.role === "via_winner" ? "sells to the winner" : "can bid"}</i>` : ""}`),
@@ -367,11 +387,56 @@ export function oppContext(l: OppLead, now: Date): OppContext {
     others: (c?.others ?? []).map((o) => ({ name: o.person.name, role: o.person.role, linkedin: o.person.linkedin ?? null })),
     events: l.events.slice(0, MAX_EVENTS).map((e) => ({ quote: e.quote, url: e.url, reasons: e.reasons, ...(e.entityName ? { about: e.entityName } : {}) })),
     topEvents: l.events.slice(0, TOP_EVENTS).map((e) => e.url), record: l.evidence.map((e) => e.quote), brief: oppBrief(l, now),
-    ...(l.signalContacts?.length && l.events[0]?.entityName ? { signal: { entity: l.events[0].entityName, full: l.signalEntity ?? l.events[0].entityName, people: l.signalContacts } } : {}),
+    ...(l.signalContacts?.length && l.signalSide === "winner" && l.signalEntity ? { signal: { entity: l.signalEntity, full: l.signalEntity, people: l.signalContacts, side: "winner" as const } }
+      : l.signalContacts?.length && l.events[0]?.entityName ? { signal: { entity: l.events[0].entityName, full: l.signalEntity ?? l.events[0].entityName, people: l.signalContacts } } : {}),
+    ...(l.events[0]?.gov ? { gov: true, role: l.events[0].need?.role ?? "direct" } : {}),
   };
 }
 
-export interface OppDigestResult extends Partial<OppRunStats> { status: "sent" | "dry" | "skipped" | "empty"; reason?: string; telegram?: number; sheetRows?: number; leads: number; shown?: OppLead[] }
+// ------------------------------------------------------------------------------------------------ award notices
+
+/** A business that was sent a tender: its name, when, and how it was to win it (older deliveries carry no role). */
+export interface AwardSent { name: string; at: Date; role: "direct" | "via_winner" | null }
+
+/** The award of a tender you were sent, as one message (pure; exported for tests): who won it, the businesses that got
+ *  it and what it means for each (sell to the winner now / bidding is over), and who to reach at the winner. */
+export function awardMessage(a: PendingAward, sent: AwardSent[], people: SignalPerson[], now: Date): TgMessage {
+  const { headline } = splitSource(a.headline), w = a.winner;
+  const first = sent.reduce((m, x) => (x.at < m ? x.at : m), sent[0]?.at ?? now);
+  return { text: [
+    "🏆 <b>AWARDED</b>",
+    `<b>${tgEsc(headline)}</b>`,
+    `Won by <b>${tgEsc(w.winner)}</b> · ${[w.outlet ?? hostOf(w.url), w.date].filter(Boolean).map((x) => tgEsc(String(x))).join(" · ")} · ${tgLink(w.url, "source")}`,
+    `<i>“${tgEsc(w.quote)}”</i>`,
+    "",
+    `📨 <b>You were sent this tender</b> (first on ${tgEsc(isoDay(first))}) for:`,
+    ...sent.map((x) => `• ${tgEsc(x.name)}${x.role === "via_winner" ? " · <b>sell to the winner now</b>" : x.role === "direct" ? " · <i>bidding is over</i>" : ""}`),
+    "",
+    `👥 <b>Who to reach at ${tgEsc(w.winner)}</b>`,
+    ...(people.length ? people.map((p) => personTg(p, p.email ?? null)) : ["<i>Nobody named yet: their procurement or projects head is the person to find.</i>"]),
+  ].join("\n").replace(/\n{3,}/g, "\n\n").trim() };
+}
+
+/** Award notices for tenders that were sent to businesses (marked sent only on a real run; an award nobody got is just
+ *  marked: today's leads already carry the winner). */
+async function awardNotices(pack: Pack, now: Date, real: boolean): Promise<{ msgs: TgMessage[]; mark: () => Promise<void> }> {
+  const pending = await pendingAwards().catch(() => [] as PendingAward[]);
+  const msgs: TgMessage[] = [], done: string[] = [];
+  for (const a of pending) {
+    const rows = await getDb().execute(sql`select coalesce(acc.name, acc.domain) as name, d.delivered_at as at, case when d.context->'events'->0->>'url' = ${a.url} then d.context->>'role' end as role
+      from deliveries d join accounts acc on acc.id = d.account_id
+      where d.kind = 'opportunity' and (d.context->'events'->0->>'url' = ${a.url} or jsonb_exists(coalesce(d.context->'topEvents', '[]'::jsonb), ${a.url}))`);
+    const sent = (rows.rows as { name: string; at: string | Date; role: string | null }[]).map((r): AwardSent => ({ name: r.name, at: new Date(r.at), role: r.role === "via_winner" || r.role === "direct" ? r.role : null }));
+    done.push(a.url);
+    if (!sent.length) continue;
+    const k = entityKey(a.winner.winner);
+    const found = k.length >= 3 ? (await peopleAt(new Map([[k, { name: a.winner.winner, full: a.winner.winner, topic: null, words: [] }]]), pack, { now, usageKey: "exa_customer_contacts", perRun: Number(process.env.CUSTOMER_CONTACTS_PER_RUN ?? 4), owners: false }).catch(() => null))?.found : undefined;
+    msgs.push(awardMessage(a, [...new Map(sent.map((x) => [x.name, x])).values()], found?.get(k) ?? [], now));
+  }
+  return { msgs, mark: async () => { if (real) for (const u of done) await markAwardNotified(u, now); } };
+}
+
+export interface OppDigestResult extends Partial<OppRunStats> { status: "sent" | "dry" | "skipped" | "empty"; reason?: string; telegram?: number; sheetRows?: number; leads: number; shown?: OppLead[]; awardsSent?: number }
 
 export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean; test?: boolean; skipCollect?: boolean; only?: "roster" | "events" | "match"; force?: boolean; again?: boolean }): Promise<OppDigestResult> {
   const { pack } = opts;
@@ -388,9 +453,12 @@ export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean;
   const ranked = await rankOpportunityLeads(withT, { now, write: !opts.dryRun });
   const base = { ...collected, ...ranked.stats, leads: ranked.leads.length };
   if (opts.dryRun) return { status: "dry", ...base, shown: ranked.leads };
+  // tenders you were sent that have since been awarded: the winner is the customer now
+  const awards = pack.delivery.channels.includes("telegram") && telegramConfigured() ? await awardNotices(pack, now, real).catch(() => null) : null;
   if (!ranked.leads.length) {
+    if (awards?.msgs.length) { await sendTelegram(awards.msgs); await awards.mark(); }
     if (real) await db.insert(runs).values({ task: "opps", idempotencyKey: key, status: "ok", yieldCount: 0, finishedAt: now }).onConflictDoNothing();
-    return { status: "empty", ...base };
+    return { status: "empty", ...base, awardsSent: awards?.msgs.length ?? 0 };
   }
   const ids = assignDeliveryIds(ranked.leads.map((l) => l.account.id));
   const url = process.env.TELL_LABEL_URL, secret = process.env.LABEL_SECRET;
@@ -426,11 +494,14 @@ export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean;
       if (grouped) msgs.push(signalMessage(g, now, earlier.get(g[0]!.events[0]?.url ?? "")));
       for (const l of g) msgs.push(oppMessage(l, real ? ids.get(l.account.id)! : null, now, !!opts.test, grouped));
     }
+    // award notices go after today's leads
+    if (awards?.msgs.length) msgs.push(...awards.msgs);
     telegram = await sendTelegram(msgs);
+    await awards?.mark();
   }
   if (real) await db.insert(runs).values({ task: "opps", idempotencyKey: key, status: "ok", yieldCount: ranked.leads.length, finishedAt: new Date() })
     .onConflictDoUpdate({ target: runs.idempotencyKey, set: { status: "ok", yieldCount: ranked.leads.length, finishedAt: new Date() } });
-  return { status: "sent", ...base, telegram, sheetRows };
+  return { status: "sent", ...base, telegram, sheetRows, awardsSent: awards?.msgs.length ?? 0 };
 }
 
 // ------------------------------------------------------------------------------------------------ drafts on click

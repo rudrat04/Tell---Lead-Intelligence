@@ -21,7 +21,7 @@ import { persistNicheRecords, type NicheRecord, type NicheResult } from "./niche
 
 export const PRECEDENT_DAYS = 30;
 const DAY = 86_400_000;
-const GL: Record<string, string> = { India: "in", "United States of America": "us", "United Kingdom": "gb", "United Arab Emirates": "ae", Singapore: "sg", Australia: "au", Canada: "ca" };
+export const GL: Record<string, string> = { India: "in", "United States of America": "us", "United Kingdom": "gb", "United Arab Emirates": "ae", Singapore: "sg", Australia: "au", Canada: "ca" };
 
 /** The cache key of a kind of work in a place (pure; exported for tests): the same words in any order or plural = one key. */
 export function precedentKey(kind: string, region: string): string | null {

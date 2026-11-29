@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { loadFixturePack } from "@tell/config";
 import type { OppLead } from "@tell/pipeline";
-import { oppMessage, oppSheetRow, oppBrief, draftText, oppContext, bySignal, signalMessage, otherSignalsTg, earlierLine, tenderLines, roleLine, precedentText } from "./opportunities.js";
+import { oppMessage, oppSheetRow, oppBrief, draftText, oppContext, bySignal, signalMessage, otherSignalsTg, earlierLine, tenderLines, roleLine, precedentText, awardMessage } from "./opportunities.js";
 import type { GovFacts } from "@tell/extract";
 
 const NOW = new Date("2026-11-21T00:00:00Z");
@@ -206,5 +206,38 @@ describe("public tenders", () => {
     expect(head).toContain("Won similar tenders before</b>");
     expect(head).toContain("sells to the winner");
     expect(oppBrief(tender, NOW)).toContain("not a claim they are bidding now");
+  });
+});
+
+describe("public tenders: who a supplier sells to", () => {
+  const need = { what: "battery storage systems", supplier: "integrator", industry: "manufacturing", quote: "q", role: "via_winner" as const };
+  const gov: GovFacts = { phase: "open", kind: "battery energy storage", winner: null, officer: null, tender: null };
+  const base: OppLead = { ...lead, opportunity: { ...lead.opportunity, id: "in_sig_tenders", kind: "news" },
+    events: [{ ...lead.events[0]!, quote: "Northwind Power invites bids for battery storage (Example News)", url: "https://news.example/t", entityName: "Northwind State Power", stage: "buying", need, gov }] };
+  const ravi = { name: "Ravi Sen", role: "Head of Procurement", linkedin: "https://linkedin.example/in/ravi" };
+
+  it("no winner yet: the companies that won similar tenders, with their people, as likely buyers", () => {
+    const l = { ...base, customers: [{ name: "Contoso Renewables", domain: "contoso.example", relation: "won_similar" as const, people: [ravi] }] };
+    const t = signalMessage([l], NOW).text;
+    expect(t).toContain("Likely buyers: companies that won similar tenders</b>");
+    expect(t).toContain("Contoso Renewables</b> · contoso.example");
+    expect(t).toContain("Ravi Sen");
+    expect(oppBrief(l, NOW)).toContain("Likely buyers (won similar tenders, not a claim they are bidding):");
+  });
+  it("a named winner takes the signal side: its people, and its Find emails click", () => {
+    const l = { ...base, events: [{ ...base.events[0]!, gov: { ...gov, phase: "awarded" as const, winner: { name: "Tailspin Energy", quote: "q" } } }], signalContacts: [ravi], signalEntity: "Tailspin Energy", signalSide: "winner" as const };
+    expect(signalMessage([l], NOW).text).toContain("Who to reach at the winner, Tailspin Energy</b>");
+    expect(oppContext(l, NOW).signal).toMatchObject({ entity: "Tailspin Energy", side: "winner" });
+    expect(oppContext(l, NOW)).toMatchObject({ gov: true, role: "via_winner" });
+  });
+  it("an award notice tells each business what it means for them", () => {
+    const a = { url: "https://news.example/t", issuer: "Northwind State Power", headline: "Northwind Power invites bids for battery storage (Example News)", awardedAt: NOW,
+      winner: { winner: "Tailspin Energy", quote: "Tailspin Energy wins Northwind's storage tender", url: "https://news.example/w", outlet: "Example News", date: "2026-11-20" } };
+    const t = awardMessage(a, [{ name: "Fabrikam Batteries", at: new Date("2026-11-10T00:00:00Z"), role: "via_winner" }, { name: "Contoso Projects", at: NOW, role: "direct" }], [ravi], NOW).text;
+    expect(t).toContain("Won by <b>Tailspin Energy</b>");
+    expect(t).toContain("first on 2026-11-10");
+    expect(t).toContain("Fabrikam Batteries · <b>sell to the winner now</b>");
+    expect(t).toContain("Contoso Projects · <i>bidding is over</i>");
+    expect(t).toContain("Who to reach at Tailspin Energy</b>");
   });
 });

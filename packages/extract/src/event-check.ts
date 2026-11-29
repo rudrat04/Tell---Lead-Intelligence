@@ -55,6 +55,9 @@ export interface GovFacts {
   phase: GovPhase;
   /** what is tendered or awarded, in generic words ("battery energy storage build-own-operate"): the precedent search key */
   kind: string;
+  /** the public body's full name as the text gives it ("Northwind State Power Corporation"; "" = not given): a headline
+   *  often names only the state, which is no proof that a later award is this tender's */
+  body?: string;
   tender: TenderCard | null;
   /** the officer the notice names for queries (name / title / email / phone as printed); never guessed */
   officer: { name: string; title: string; email: string; phone: string } | null;
@@ -80,13 +83,14 @@ export function eventCheckSchema(industries: IndustryRef[], groups: IndustryRef[
   const ids = [...industries.map((i) => i.id), "other"], gids = [...groups.map((g) => g.id), "none"];
   return {
     type: "object", additionalProperties: false,
-    required: ["happened", "happened_quote", "entity_sells", "entity_industry", "entity_kind", "work_country", "stage", "stage_quote", "needs", "tender_kind", "tender", "officer", "winner", "reason"],
+    required: ["happened", "happened_quote", "entity_sells", "entity_industry", "entity_kind", "body_name", "work_country", "stage", "stage_quote", "needs", "tender_kind", "tender", "officer", "winner", "reason"],
     properties: {
       happened: { type: "string", description: "one plain sentence: what the company did or will do, from the text" },
       happened_quote: { type: "string", description: "one sentence copied word for word from the text that says it" },
       entity_sells: { type: "string", description: "what the event company itself sells or does for a living (e.g. 'power transmission EPC contracting', 'generic tablets')" },
       entity_industry: { type: "string", enum: ids },
       entity_kind: { type: "string", enum: ["government", "company"], description: "government = a ministry, department, municipal body, state utility, public-sector undertaking or authority; company = anything else" },
+      body_name: { type: "string", description: "government only: the public body's full name copied word for word from the text (e.g. 'Northwind State Power Corporation Limited'); empty for a company or when the text gives none" },
       work_country: { type: "string", description: "the country where the work, plant, project or hiring happens; empty if the text doesn't say" },
       stage: { type: "string", enum: [...STAGES] },
       stage_quote: { type: "string", description: "words copied from the text that show the stage" },
@@ -226,7 +230,7 @@ function govFacts(j: Record<string, unknown>, text: string, stage: Stage | null)
   const w = obj("winner"), wq = typeof w.quote === "string" ? w.quote.trim() : "", wn = keep(w.name, 120);
   const winner = wn && quoted(wq, text) && norm(wq).includes(norm(wn)) ? { name: wn, quote: wq.slice(0, 300) } : null;
   const kind = typeof j.tender_kind === "string" ? j.tender_kind.replace(/[^\p{L}\p{N} /&-]+/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80) : "";
-  return { phase: govPhase(stage, !!winner, hasCard), kind, tender: hasCard ? card : null, officer: hasOfficer ? officer : null, winner };
+  return { phase: govPhase(stage, !!winner, hasCard), kind, body: keep(j.body_name, 160), tender: hasCard ? card : null, officer: hasOfficer ? officer : null, winner };
 }
 
 /** The lifecycle phase from the stage and what the text names (pure; exported for tests). */

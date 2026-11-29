@@ -1,7 +1,7 @@
 import { toRegex, type Pack, type OpportunityDef, type Roster } from "@tell/config";
 import { readArticle } from "@tell/watchers";
 import { HaikuClient, checkEvent, stageRank, needsFor, pickNeed, tradeTerms, bidClosed, EVENT_CHECK_VERSION, EVENT_CHECK_FALLBACK_VERSION, type EventCheck, type GovFacts, type EventNeed, type LlmClient, type Stage, type IndustryRef } from "@tell/extract";
-import { getDb, eventChecks, inArray, and, gte } from "@tell/db";
+import { getDb, eventChecks, awardWatch, inArray, and, eq, gte } from "@tell/db";
 import { neonUsage, type UsageStore } from "./usage.js";
 import { tradeId, isTrade, supplierOverlap, tradeSupplier } from "./trades.js";
 
@@ -72,6 +72,12 @@ export async function eventChecksFor(evs: EventToCheck[], pack: Pack, opts: { no
         quote: c.quote, stageQuote: c.stageQuote, needs: c.needs, source: c.source, reason: c.reason || null, gov: c.gov ?? null, version: EVENT_CHECK_VERSION, checkedAt: opts.now } });
   }
   for (const [url, c] of stale) if (!checks.has(url)) checks.set(url, c);
+  // an award the watch found after the check (pipeline/award-watch.ts) stands on every later read and re-check
+  const govUrls = [...checks].filter(([, c]) => c.gov && !c.gov.winner).map(([u]) => u);
+  for (let i = 0; i < govUrls.length; i += 500) for (const w of await db.select({ url: awardWatch.url, winner: awardWatch.winner }).from(awardWatch).where(and(inArray(awardWatch.url, govUrls.slice(i, i + 500)), eq(awardWatch.status, "awarded")))) {
+    const c = checks.get(w.url), win = w.winner as { winner: string; quote: string } | null;
+    if (c?.gov && win) checks.set(w.url, { ...c, gov: { ...c.gov, phase: "awarded", winner: { name: win.winner, quote: win.quote } } });
+  }
   if (lastError && process.env.TELL_DEBUG_EVENTS) console.error(`event check failed: ${lastError}`);
   return { checks, made, failed };
 }

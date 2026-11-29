@@ -558,6 +558,29 @@ export const eventChecks = pgTable("event_checks", {
   checkedAt: ts("checked_at").notNull().defaultNow(),
 });
 
+/** Open public tenders watched for their result (pipeline/award-watch.ts): checked in the news every few days from the
+ *  bid date until the winner is named (status awarded: event_checks.gov gets the winner) or 120 days after it (expired). */
+export const awardWatch = pgTable("award_watch", {
+  url: text("url").primaryKey(),
+  issuer: text("issuer").notNull(),
+  headline: text("headline").notNull(),
+  kind: text("kind").notNull(),
+  region: text("region"),
+  /** scope and size as the notice says them (the search and the same-tender check use them) */
+  scope: text("scope"),
+  quantity: text("quantity"),
+  bidDue: text("bid_due"), // YYYY-MM-DD
+  status: text("status").notNull().default("watching"), // watching | awarded | expired
+  /** { name, quote, url, outlet, date } */
+  winner: jsonb("winner"),
+  checks: integer("checks").notNull().default(0),
+  firstSeenAt: ts("first_seen_at").notNull().defaultNow(),
+  nextCheckAt: ts("next_check_at").notNull().defaultNow(),
+  awardedAt: ts("awarded_at"),
+  /** when the award was sent to the businesses that got the tender (null = not yet) */
+  notifiedAt: ts("notified_at"),
+});
+
 /** Who won tenders of one kind before, and at what price (pipeline/precedents.ts): news results read once per kind and
  *  place, reused for PRECEDENT_DAYS (30). id = hash of the kind's normalised words + region. */
 export const tenderPrecedents = pgTable("tender_precedents", {

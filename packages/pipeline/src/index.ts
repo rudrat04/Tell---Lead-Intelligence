@@ -37,3 +37,4 @@ export * from "./event-checks.js";
 export * from "./trades.js";
 export * from "./signal-contacts.js";
 export * from "./precedents.js";
+export * from "./award-watch.js";

@@ -18,7 +18,7 @@ import { persistNicheRecords, type NicheRecord, type NicheResult } from "./niche
 import { contactsFor } from "./contacts.js";
 import { attachEmails } from "./emails.js";
 import { upgradeEmails, keepSureEmails, isSureEmail } from "./email-apis.js";
-import { attachSignalContacts, type SignalContactDeps } from "./signal-contacts.js";
+import { attachSignalContacts, attachCustomerContacts, type SignalContactDeps, type Customer } from "./signal-contacts.js";
 import type { SignalPerson } from "@tell/intel";
 import { decisionPower } from "./reach.js";
 import { domainContacts } from "./waterfall.js";
@@ -28,6 +28,7 @@ import { HaikuClient, checkFit, STAGE_STRENGTH, stageRank, needFor, EVENT_CHECK_
 import { eventChecksFor, gateEvent, type EventCheckDeps, type EventToCheck, type GateResult } from "./event-checks.js";
 import type { EventCheck, SignalOwners, LeadExplain, GovFacts, Precedent } from "@tell/extract";
 import { precedentsFor, precedentsForEvent, type PrecedentDeps } from "./precedents.js";
+import { watchTenders, tendersToWatch, runAwardWatch, type AwardWatchDeps } from "./award-watch.js";
 import { explainLead } from "@tell/extract";
 import { eventChecks, gte } from "@tell/db";
 import { tradeId, isTrade, tradesFrom, upsertTrades, activeTrades, withTrades } from "./trades.js";
@@ -87,6 +88,8 @@ export interface OppRunStats {
   proven?: number; unproven?: number; fitChecks?: number;
   /** the trades verified needs named this run, and how many are active (searched and matched) */
   trades?: { named: number; active: number; checks: number };
+  /** the award watch: open tenders watched, searched this run, awards found, given up */
+  awards?: { watching: number; checked: number; found: number; expired: number };
   /** event fact-checks made this run, and news / signal events dropped by the check, by reason */
   eventChecks?: number; eventDropped?: Partial<Record<Exclude<GateResult, { ok: true }>["why"], number>>;
 }
@@ -107,6 +110,10 @@ export interface OppLead {
     gov?: GovFacts | null }[];
   /** public tenders: who won this kind of work before (pipeline/precedents.ts), the event's own report left out */
   precedents?: Precedent[];
+  /** public tenders sold through the winner: the winner or companies that won similar tenders, with their people */
+  customers?: Customer[];
+  /** "winner" = signalContacts / signalEntity are the tender's winner, not the public body behind the signal */
+  signalSide?: "winner";
   evidence: MemberFacts["evidence"];
   facts: MemberFacts;
   contact: Contact | null;
@@ -710,9 +717,13 @@ export async function rankOpportunityLeads(pack: Pack, opts: { now?: Date; write
   try { const r = await (opts.reach ?? companyReach)(unreached.map((l) => l.account.id), { write: opts.write !== false }); for (const l of unreached) l.companyReach = r.get(l.account.id) ?? null; } catch { /* table not migrated yet or sites down */ }
   // who to reach on the signal's side (the tender's owner, the plant's builder), one search per signal company; a public
   // notice that prints its officer needs no search (that officer is who to ask)
-  try { await attachSignalContacts(out.filter((l) => !l.events[0]?.gov?.officer), pack, { now, ...(opts.signalContacts ? { deps: opts.signalContacts } : {}) }); } catch { /* table not migrated yet or search down: leads go out without them */ }
+  // (a supplier to a tender's winner sells to the winner, never to the public body: no search there)
+  const viaWinner = (l: OppLead) => !!l.events[0]?.gov && l.events[0]?.need?.role === "via_winner";
+  try { await attachSignalContacts(out.filter((l) => !l.events[0]?.gov?.officer && !viaWinner(l)), pack, { now, ...(opts.signalContacts ? { deps: opts.signalContacts } : {}) }); } catch { /* table not migrated yet or search down: leads go out without them */ }
   // public tenders: who won this kind of work before (rivals for a bidder, likely customers for a supplier)
   try { await attachPrecedents(out, gated.checks, pack, { now, write: opts.write !== false, ...(opts.precedents ? { deps: opts.precedents } : {}) }); } catch { /* table not migrated yet or search down */ }
+  // and who a supplier sells to: people at the winner, or at the companies that won similar tenders
+  try { await attachCustomerContacts(out.filter(viaWinner), pack, { now, ...(opts.signalContacts ? { deps: opts.signalContacts } : {}) }); } catch { /* search down: the names still show */ }
   try { await explainLeads(out, { ...(opts.explain !== undefined ? { llm: opts.explain } : {}) }); } catch { /* the template lines stand */ }
   return { leads: out, stats: { beneficiaries: byAccount.size, held, pool: pool.length, noContact, leads: out.length, proven: proven.proven, unproven: proven.unproven, fitChecks: proven.checks, eventChecks: gated.made, eventDropped: gated.dropped } };
 }
@@ -951,9 +962,9 @@ async function liveGeneralEvents(pack: Pack, now: Date): Promise<{ url: string; 
  * verified needs name trades: pipeline/trades.ts), the trades' own company searches and resolution, then matches.
  * Returns the pack with the active trades in it: ranking needs the same rosters and opportunities.
  */
-export async function collectOpportunities(pack0: Pack, opts: { now?: Date; fetch?: Fetch; only?: "roster" | "events" | "match"; force?: boolean; events?: EventCheckDeps } = {}): Promise<Pick<OppRunStats, "rosters" | "events" | "matches" | "trades"> & { pack: Pack }> {
+export async function collectOpportunities(pack0: Pack, opts: { now?: Date; fetch?: Fetch; only?: "roster" | "events" | "match"; force?: boolean; events?: EventCheckDeps; awards?: AwardWatchDeps } = {}): Promise<Pick<OppRunStats, "rosters" | "events" | "matches" | "trades" | "awards"> & { pack: Pack }> {
   const now = opts.now ?? new Date(), cfg0 = pack0.opportunities, scope = pack0.meta.regions;
-  const out: Pick<OppRunStats, "rosters" | "events" | "matches" | "trades"> = { rosters: {}, events: {}, matches: 0 };
+  const out: Pick<OppRunStats, "rosters" | "events" | "matches" | "trades" | "awards"> = { rosters: {}, events: {}, matches: 0 };
   const refresh = async (p: Pack, rosters: [string, Roster][]) => {
     for (const [id, r] of rosters) {
       if (!inScope(scope, rosterRegions(r))) continue; // a paused region: no searches, no lookups
@@ -984,7 +995,11 @@ export async function collectOpportunities(pack0: Pack, opts: { now?: Date; fetc
       const region = new Map(evs.map((e) => [e.url, e.region]));
       const ts = tradesFrom([...r.checks].map(([url, check]) => ({ check, eventRegion: region.get(url) ?? null })), pack0);
       if (pack0.opportunities.trades.enabled) named = await upsertTrades(ts, now);
+      // open public tenders are watched for their result (the award names the customer for their suppliers)
+      const ev = new Map(evs.map((e) => [e.url, e]));
+      await watchTenders(tendersToWatch([...r.checks].flatMap(([url, check]) => { const e = ev.get(url); return e ? [{ url, check, entityName: e.entityName, headline: e.quote, region: e.region }] : []; })), now).catch(() => 0);
     }
+    out.awards = await runAwardWatch({ now, ...(opts.awards ? { deps: opts.awards } : {}) }).catch(() => undefined);
   }
   const trades = await activeTrades(pack0, now);
   const pack = withTrades(pack0, trades);
