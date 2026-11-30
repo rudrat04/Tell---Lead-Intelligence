@@ -98,6 +98,40 @@ export const SOURCE_POLICY: Record<string, SourcePolicy> = {
   cppp: { enabled: false, allowedMappings: [], note: "captcha on search" },
   parivesh: { enabled: false, allowedMappings: [], note: "JS app + captcha" },
   rera: { enabled: false, allowedMappings: [], note: "state portals use captchas" },
+  // Public records for plant, pharma and trade signals (robots.txt checked Nov 30 2026; terms read Nov 30 2026, read-only
+  // fetches of each site's disclaimer / website policy / terms page). Only MPCB's consent minutes are fetched
+  // (pipeline/consent-minutes.ts); the rest stay off for the reason in their note. Evidence is always facts + a short
+  // quote + the URL, never the document.
+  //   no robots.txt or unreachable (ask first): GPCB, TNPCB, GIDC, KIADB, CDSCO, NHAI, SEZ India
+  //   blocked: BSE (403 to automated clients), IREPS (Disallow: /), fda.gov pages (see openfda above)
+  // MPCB (mpcb.gov.in): robots allows all but Drupal's /core/ and /profiles/; its only policy page is a disclaimer
+  // (accuracy, "Content owned by MPCB", all rights reserved) with no clause on automated reading or reuse. Consent
+  // Appraisal Committee (CAC) and Consent Committee (CC) minutes are text PDFs; the newest CAC minutes posted on 30 Nov
+  // 2026 are from 23 Jan 2026 and CC from 12 Mar 2025: MPCB posts them months late.
+  mpcb_consents: { enabled: true, allowedMappings: ["explicit"], note: "disclaimer only, no automated-access clause; minutes PDFs, posted months late" },
+  // KSPCB: robots allows (Drupal defaults); no terms / disclaimer page found (404), copyright line only; its committee
+  // proceedings (SLEC / ECM) are scanned images with no text layer, so nothing can be read without OCR.
+  spcb_consents: { enabled: false, allowedMappings: [], note: "KSPCB: no terms page; proceedings are scanned PDFs (no text)" },
+  // MIDC (midc.maharashtra.gov.in "Disclaimer & Policies"): "Material featured on this website may be reproduced free
+  // of charge after taking proper permission by sending mail to us". Off until the operator mails MIDC and gets a yes.
+  industrial_allotments: { enabled: false, allowedMappings: [], note: "MIDC copyright policy: reuse only after permission by mail; GIDC / KIADB no robots.txt" },
+  // BIS (bis.gov.in/copyright-policy): material "may be reproduced free of cost", accurately, source acknowledged.
+  // Allowed, but not built: Quality Control Orders name product categories, not companies, so they make no event.
+  bis_qco: { enabled: false, allowedMappings: [], note: "copyright policy allows reuse with credit; not built (QCOs name no company)" },
+  // DGTR (dgtr.gov.in/website-policy): same government template as MIDC, reuse "after taking proper permission by
+  // sending a mail to us". Off until permission.
+  dgtr: { enabled: false, allowedMappings: [], note: "website policy: reuse only after permission by mail" },
+  // Rating rationales: ICRA's terms forbid to "scrape, data mine" and "systematically extracting data ... to populate
+  // databases"; CRISIL Ratings' terms forbid any "robot/bot, spider, scraper"; CARE's terms-of-use URL is 404, its
+  // disclaimer page renders no body text without JS and rationales sit behind an OTP subscription: inconclusive, off.
+  rating_rationales: { enabled: false, allowedMappings: [], note: "ICRA and CRISIL terms forbid scraping / bots; CARE inconclusive (no terms page)" },
+  // FDA Data Dashboard (datadashboard.fda.gov): US government data; the API needs credentials (Authorization-User +
+  // Authorization-Key) requested through an OII Unified Logon account, which only the operator can create. Off until
+  // then; robots Crawl-delay 10, /content/ and /oii/firmprofile.htm disallowed.
+  fda_data_dashboard: { enabled: false, allowedMappings: [], note: "API needs an FDA-issued key (operator's account); not built" },
+  bse: { enabled: false, allowedMappings: [], note: "403 to automated clients" },
+  ireps: { enabled: false, allowedMappings: [], note: "robots.txt: Disallow /" },
+  sez_india: { enabled: false, allowedMappings: [], note: "unreachable (Nov 30 2026)" },
   fda_web: { enabled: false, allowedMappings: [], note: "fda.gov refuses automated requests (Akamai)" },
   hubspot_community: { enabled: false, allowedMappings: [], note: "terms page needs JS; HubSpot site terms bar robots" },
 };

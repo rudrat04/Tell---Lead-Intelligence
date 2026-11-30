@@ -6,6 +6,8 @@
  *   pnpm niche drain                                  (every tick: look up queued companies within the daily budget)
  *   pnpm niche dmf <dmf-list.csv>                     (FDA's DMF list saved as CSV x the shortage list; local only)
  *   pnpm niche import <file.csv> [--region India] [--segment pharma]   (local only: your own exports, e.g. GeM / RERA / customs)
+ *   pnpm niche consents                               MPCB consent minutes (pnpm opps runs it too): each approved plant
+ *                                consent is a signal for the businesses that supply it (counts only)
  *   pnpm niche tenders <file.csv> [--region India]   tender exports: same as pnpm opps tenders (the tender is the signal,
  *                                the businesses that can bid or sell to the winner are the leads; the issuing body never is)
  */
@@ -64,6 +66,12 @@ if (cmd === "tenders") {
   const { importTenders, parseCsv } = await import("@tell/pipeline");
   const res = await importTenders(parseCsv(readFileSync(file, "utf8")), { region: ri > 0 ? process.argv[ri + 1] ?? "India" : "India" });
   console.log(`imported ${res.imported} tenders (${res.skipped} rows without a title, ${res.closed} closed over 30 days ago); the next pnpm opps sends the businesses that can act on them`);
+  process.exit(0);
+}
+if (cmd === "consents") {
+  const { runConsentMinutes } = await import("@tell/pipeline");
+  const r = await runConsentMinutes(pack);
+  console.log(r.status === "ok" ? `consents: minutes=${r.minutes} rows=${r.rows} events=${r.events} failed=${r.failed}` : `consents: skipped (${r.reason})`);
   process.exit(0);
 }
 if (cmd === "import") {
