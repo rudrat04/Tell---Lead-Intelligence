@@ -14,10 +14,13 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-pgvector": "0.1.1",
     "drizzle-kit": "^0.31.11"
   },
   "exports": {
     ".": "./src/index.ts",
-    "./migrate": "./src/migrate.ts"
+    "./migrate": "./src/migrate.ts",
+    "./testing": "./src/testing.ts"
   }
 }

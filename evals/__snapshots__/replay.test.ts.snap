@@ -1,0 +1,127 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`replay day: the messages > the Telegram text matches the snapshot 1`] = `
+"📡 <b>SIGNAL</b>
+<b>Contoso Industrial Development Board invites bids for factory sheds worth ₹900 crore</b>
+news.example · 2026-11-28 (2 days ago) · <a href="https://news.example/replay/e5-open-tender">source</a>
+
+▰▰▰▰▱  <b>Strong</b> (4/5)
+<i>buying now · 2 days old</i>
+
+<b>What happened</b>
+The board invited bids to design and build factory sheds worth ₹900 crore.
+<i>“invites bids for factory sheds worth ₹900 crore”</i>
+
+🏛 <b>The notice</b>
+Phase: tender open
+Scope: design and build of factory sheds
+Size: ₹900 crore
+Bids due: 20 Dec 2026 (20 days left)
+Tender no.: CIDB/2026/41
+
+🛒 <b>What it makes them buy</b>
+• design-build of factory sheds
+
+🏭 <b>1 business can act on it</b> (one message each below)
+1. Onyx Constructions Pvt Ltd <i>· design-build of factory sheds</i> <i>· can bid</i>
+
+---
+
+🏭 <b><a href="https://onyxconstructions.example">Onyx Constructions Pvt Ltd</a></b>
+<i>India · 51-150 people · onyxconstructions.example</i>
+Onyx Constructions is a design-build EPC contractor for factory sheds and warehouses.
+
+💡 <b>Why them</b>
+based in India; they will need design-build of factory sheds
+🧭 Bid on it: bids due 20 Dec 2026 (20 days left).
+✅ <i>From their site:</i> “Onyx Constructions is a design-build EPC contractor for factory sheds and warehouses.” <a href="https://onyxconstructions.example/">↗</a>
+
+🎯 <b>The play</b> · <i>Factory projects</i>
+They can sell into it: Factory projects.
+
+➡️ <b>Next step</b>
+Send them this signal while it is fresh, before their competitors hear of it, and offer the system that finds signals like it for them. None of the work is promised.
+
+📊 <b>Score 95</b>/100 · ⏱ newest event 2 days ago (2026-11-28)
+<i>opportunity 45 · fit 25 · timing 14 · buyer 11</i>
+
+👥 <b>People to reach at Onyx Constructions Pvt Ltd</b>
+• <a href="https://www.linkedin.com/in/meera-nair">Meera Nair</a> · Director
+🏢 Company: ✉️ <code>sales@onyxconstructions.example</code> · 📞 <code>+91 22 5550 0100</code>
+<i>No verified email yet: tap Find emails.</i>
+
+=====
+
+📡 <b>SIGNAL</b>
+<b>Topaz Steel invites bids for four EOT cranes for its new melt shop in Raigad</b>
+news.example · 2026-11-27 (3 days ago) · <a href="https://news.example/replay/e1-buying">source</a>
+
+▰▰▰▰▱  <b>Strong</b> (4/5)
+<i>buying now · 3 days old</i>
+
+<b>What happened</b>
+Topaz Steel invited bids for four EOT cranes for a new melt shop.
+<i>“invites bids for four EOT cranes”</i>
+
+🛒 <b>What it makes them buy</b>
+• EOT cranes for the new melt shop
+
+🏭 <b>2 businesses can act on it</b> (one message each below)
+1. Granite Cranes Pvt Ltd <i>· EOT cranes for the new melt shop</i>
+2. Basalt Hoists Pvt Ltd <i>· EOT cranes for the new melt shop</i>
+
+---
+
+🏭 <b><a href="https://granitecranes.example">Granite Cranes Pvt Ltd</a></b>
+<i>India · 11-50 people · granitecranes.example</i>
+We design and build EOT cranes and gantry cranes for steel plants.
+
+💡 <b>Why them</b>
+based in India; they will need EOT cranes for the new melt shop; they will need EOT cranes for the factory complex; they will need material handling cranes for the plant
+✅ <i>From their site:</i> “We design and build EOT cranes and gantry cranes for steel plants.” <a href="https://granitecranes.example/">↗</a>
+
+🎯 <b>The play</b> · <i>Crane buyers</i>
+They can sell into it: Crane buyers.
+
+➡️ <b>Next step</b>
+Send them this signal while it is fresh, before their competitors hear of it, and offer the system that finds signals like it for them. None of the work is promised.
+
+📊 <b>Score 94</b>/100 · ⏱ newest event 3 days ago (2026-11-27)
+<i>opportunity 45 · fit 25 · timing 13 · buyer 11</i>
+
+📎 <b>Other signals this company fits</b> (2)
+• <a href="https://news.example/replay/e4-awarded">Northwind State Industrial Corporation awards factory complex to Beryl Infra</a> <i>· news.example · 2026-11-24 (6 days ago)</i>
+• <a href="https://news.example/replay/e2-committed">Agate Foods begins construction of its Nashik plant</a> <i>· news.example · 2026-11-20 (10 days ago)</i>
+
+👥 <b>People to reach at Granite Cranes Pvt Ltd</b>
+• <a href="https://www.linkedin.com/in/asha-verma">Asha Verma</a> · Founder / CEO
+   ✉️ <code>asha@granitecranes.example</code>
+• <a href="https://www.linkedin.com/in/ravi-iyer">Ravi Iyer</a> · Head of Sales
+
+---
+
+🏭 <b><a href="https://basalthoists.example">Basalt Hoists Pvt Ltd</a></b>
+<i>India · 11-50 people · basalthoists.example</i>
+Basalt Hoists makes electric wire rope hoists and EOT cranes for factories.
+
+💡 <b>Why them</b>
+based in India; they will need EOT cranes for the new melt shop; they will need EOT cranes for the factory complex; they will need material handling cranes for the plant
+✅ <i>From their site:</i> “Basalt Hoists makes electric wire rope hoists and EOT cranes for factories.” <a href="https://basalthoists.example/">↗</a>
+
+🎯 <b>The play</b> · <i>Crane buyers</i>
+They can sell into it: Crane buyers.
+
+➡️ <b>Next step</b>
+Send them this signal while it is fresh, before their competitors hear of it, and offer the system that finds signals like it for them. None of the work is promised.
+
+📊 <b>Score 91</b>/100 · ⏱ newest event 3 days ago (2026-11-27)
+<i>opportunity 45 · fit 25 · timing 13 · buyer 8</i>
+
+📎 <b>Other signals this company fits</b> (2)
+• <a href="https://news.example/replay/e4-awarded">Northwind State Industrial Corporation awards factory complex to Beryl Infra</a> <i>· news.example · 2026-11-24 (6 days ago)</i>
+• <a href="https://news.example/replay/e2-committed">Agate Foods begins construction of its Nashik plant</a> <i>· news.example · 2026-11-20 (10 days ago)</i>
+
+👥 <b>People to reach at Basalt Hoists Pvt Ltd</b>
+<i>No named person yet.</i>
+🏢 Company: ✉️ <code>sales@basalthoists.example</code> · 📞 <code>+91 22 5550 0100</code>"
+`;
