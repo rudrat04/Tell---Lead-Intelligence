@@ -3,7 +3,7 @@ import { inScope, toRegex, type Pack, type OpportunityDef } from "@tell/config";
 import { getDb, marketEvents, companySeeds, and, eq, inArray, sql } from "@tell/db";
 import { fdaLetterRows, fdaLetter, drugLetter, cpppTenders, drugAlertsFor, firmsOn, companyFromHeadline, companyKey, isSourceEnabled, type LetterRow, type Letter, type CpppRow, type AlertLink, type AlertFirm } from "@tell/watchers";
 import { withTenderImports, storeTenders, tenderFrom, type TenderRow } from "./tender-import.js";
-import { withConsentEvents } from "./consent-minutes.js";
+import { withConsentEvents, RENEWAL_OPP } from "./consent-minutes.js";
 
 /**
  * Free feeds (Dec 1 2026), each added to the pack in code as a signals collector with no roster, like imported tenders
@@ -40,6 +40,14 @@ const feedTarget = (p: Pack, f: { roster?: string; implies?: Pack["opportunities
 /** The pack with every code-added collector: imported tenders, consents, and the free feeds that are on (pure). */
 export function withCodeFeeds(pack: Pack): Pack {
   const p = withConsentEvents(withTenderImports(pack)), f = p.opportunities.feeds, add: Record<string, OpportunityDef> = {};
+  // consent renewals: one collector (no roster) and one opportunity per target roster reading its events
+  if (f?.consent_renewals?.enabled && !p.opportunities.opportunities[RENEWAL_OPP]) {
+    add[RENEWAL_OPP] = feedOpp("Consent renewals (running plants)", "A running plant renewed its consent to operate: service, AMC and O&M are bought now.", f.consent_renewals.max_age_days);
+    for (const t of f.consent_renewals.targets) {
+      const target = feedTarget(p, t) as { roster?: string; implies?: typeof t.implies; buyers?: string[] };
+      if (target.roster) add[`${RENEWAL_OPP}:${t.roster}`] = { ...feedOpp(`Running plants: ${t.implies.supplier}`, `A running plant renewed its consent: it buys ${t.implies.what}.`, f.consent_renewals.max_age_days, target), events_from: RENEWAL_OPP } as OpportunityDef;
+    }
+  }
   if (!p.opportunities.opportunities[BRIEF_OPP]) add[BRIEF_OPP] = feedOpp("Searches from client briefs", "A signal found while building a client's sample: what the company must buy now.", 60);
   if (f?.alert_mail.enabled && !p.opportunities.opportunities[ALERT_OPP]) add[ALERT_OPP] = feedOpp("Your alert emails (Google Alerts, job alerts)", "A signal from an alert you subscribed to: what the company must buy now.", f.alert_mail.max_age_days);
   if (f?.fda_letters.enabled && !p.opportunities.opportunities[FDA_OPP]) add[FDA_OPP] = feedOpp("USFDA warning letters", "A drug site got a USFDA warning letter: remediation, validation and equipment budgets follow fast.", f.fda_letters.max_age_days, feedTarget(p, f.fda_letters));

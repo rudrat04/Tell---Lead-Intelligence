@@ -34,6 +34,21 @@ export class HaikuClient implements LlmClient {
 
   get spent() { return this.spentUsd; }
 
+  /** One PDF (base64; scanned pages included: the model sees each page as an image) plus a prompt, structured reply,
+   *  no thinking, room for a long list. For documents without a text layer (scanned committee minutes). */
+  async completeDocument({ system, prompt, pdfBase64, schema, maxTokens = 8000 }: { system: string; prompt: string; pdfBase64: string; schema: Record<string, unknown>; maxTokens?: number }): Promise<string> {
+    if (this.spentUsd >= this.opts.capUsd) throw new Error("Haiku spend cap reached");
+    const res = await this.client.messages.create({
+      model: HAIKU_MODEL, max_tokens: maxTokens, thinking: { type: "disabled" as const }, output_config: { format: { type: "json_schema" as const, schema } },
+      system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
+      messages: [{ role: "user", content: [{ type: "document", source: { type: "base64", media_type: "application/pdf", data: pdfBase64 } }, { type: "text", text: prompt }] }],
+    });
+    this.spentUsd += costUsd(res.usage);
+    if (res.stop_reason === "refusal") return "";
+    const block = res.content.find((b) => b.type === "text");
+    return block && block.type === "text" ? block.text : "";
+  }
+
   async complete({ system, user, think = false, effort, schema }: { system: string; user: string; think?: boolean; effort?: "low" | "medium" | "high"; schema?: Record<string, unknown> }): Promise<string> {
     if (this.spentUsd >= this.opts.capUsd) throw new Error("Haiku spend cap reached");
     // structured outputs: the reply always parses against the schema

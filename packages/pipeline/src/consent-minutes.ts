@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { inScope, type Pack, type OpportunityDef } from "@tell/config";
 import { getDb, marketEvents, companySeeds, and, eq, inArray, sql } from "@tell/db";
-import { mpcbMinutes, readMinutes, consentItems, plantConsents, isSourceEnabled, type ConsentItem, type MinutesLink } from "@tell/watchers";
+import { mpcbMinutes, readMinutes, consentItems, plantConsents, renewalConsents, isSourceEnabled, type ConsentItem, type MinutesLink } from "@tell/watchers";
 
 /**
  * Pollution-board consent minutes as signals (watchers/spcb.ts; MPCB only, policy.ts `mpcb_consents`). Each approved
@@ -17,6 +17,8 @@ import { mpcbMinutes, readMinutes, consentItems, plantConsents, isSourceEnabled,
  */
 
 export const CONSENT_OPP = "public_consents";
+/** renewals of running plants' consents (MPCB, KSPCB): service, AMC and O&M signals (feeds.consent_renewals) */
+export const RENEWAL_OPP = "consent_renewals";
 const DAY = 86_400_000;
 /** a CTE stands until commissioning or five years; purchases run through construction, so a year-old consent still counts */
 export const MAX_AGE_DAYS = 400;
@@ -62,6 +64,17 @@ export function consentEvents(items: ConsentItem[], m: MinutesLink, now: Date) {
   }; });
 }
 
+/** One event row per approved renewal (pure; exported for tests): opportunity `consent_renewals`. */
+export function renewalEvents(items: ConsentItem[], m: MinutesLink, now: Date) {
+  const at = new Date(`${m.date}T00:00:00Z`);
+  return renewalConsents(items).map((x) => ({
+    opportunity: RENEWAL_OPP, key: `mpcb-r:${x.appNo}`, entityName: x.name, entityKey: x.name.toLowerCase().replace(/[^a-z0-9]+/g, ""), owner: "Maharashtra Pollution Control Board",
+    quote: `${x.name}: ${x.consent.slice(0, 120)} (MPCB ${m.committee}, ${fmtDay(m.date)})`, url: `${m.url}#MPCB-RENEWAL-${x.appNo}`, eventDate: at > now ? now : at,
+    facts: { region: "India", state: "Maharashtra", text: [`Maharashtra Pollution Control Board, ${m.committee} meeting of ${fmtDay(m.date)}: ${x.name} had its consent to operate renewed: the unit is running.`, `Consent granted: ${x.consent}`, "Country: India", "State: Maharashtra", `Minutes, as printed: ${x.text}`, "Source: the board's published meeting minutes (PDF)."].join("\n"), source: "mpcb_minutes", kind: "renewal", appNo: x.appNo },
+    firstSeenAt: now, lastSeenAt: now,
+  }));
+}
+
 /** Minutes worth reading (pure): not read before, meeting within MAX_AGE_DAYS, newest first, at most `max`. */
 export function minutesDue(links: MinutesLink[], seen: Set<string>, now: Date, max: number): MinutesLink[] {
   return links.filter((l) => !seen.has(l.url) && now.getTime() - Date.parse(`${l.date}T00:00:00Z`) <= MAX_AGE_DAYS * DAY)
@@ -91,7 +104,7 @@ export async function runConsentMinutes(pack: Pack, opts: { now?: Date; write?: 
   for (const m of due) {
     const pdf = await (opts.deps?.read ?? readMinutes)(m.url).catch(() => null);
     if (!pdf) { out.failed++; continue; }
-    const items = consentItems(pdf.text), evs = consentEvents(items, m, now);
+    const items = consentItems(pdf.text), evs = [...consentEvents(items, m, now), ...(pack.opportunities.feeds?.consent_renewals?.enabled ? renewalEvents(items, m, now) : [])];
     out.minutes++; out.rows += items.length; out.events += evs.length;
     if (opts.write === false) continue;
     for (const e of evs) await db.insert(marketEvents).values(e)

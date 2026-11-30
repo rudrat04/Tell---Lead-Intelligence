@@ -15,3 +15,4 @@ export * from "./precedent.js";
 export * from "./award-check.js";
 export * from "./tender-mail.js";
 export * from "./alert-mail.js";
+export * from "./scanned-consents.js";

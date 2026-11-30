@@ -121,6 +121,13 @@ export function consentItems(text: string): ConsentItem[] {
   return out;
 }
 
+/** Approved renewals of a running unit's consent to operate (pure; exported for tests): not a building project or
+ *  hospital, a unit with a name. A renewal means the plant runs: service, AMC and O&M buyers, not new-build ones. */
+export function renewalConsents(items: ConsentItem[]): ConsentItem[] {
+  return items.filter((x) => x.decision === "approved" && x.name.length >= 3 && /^(?:combined\s+)?renewal|\brenewal\b/i.test(x.consent) && !/\bbmw\b|bio\s*-?\s*medical/i.test(x.consent)
+    && !NOT_A_PLANT.test(`${x.head} ${x.text.slice(0, 900)}`));
+}
+
 /** The rows worth an event (pure): approved (an approval, never a "not approved"), a Consent to Establish or first
  *  Consent to Operate, a unit with a name, and not a building project or hospital. */
 export function plantConsents(items: ConsentItem[]): ConsentItem[] {

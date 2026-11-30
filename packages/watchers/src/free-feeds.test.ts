@@ -75,3 +75,20 @@ describe("FDA import alerts", () => {
     expect(alertFirms(alert, "India")).toEqual([{ name: "Contoso Pharma Private Limited", added: "2026-11-20", address: "Plot 4, Vapi, Gujarat INDIA", country: "India", problems: "" }]);
   });
 });
+
+import { kspcbMinutes, renewalConsents, consentItems } from "./index.js";
+describe("Karnataka proceedings and renewals", () => {
+  it("lists SLEC proceedings with their meeting date, newest first, government-project proceedings left out", () => {
+    const html = `<a href="/sites/default/files/2026-10/9th%20ECM.pdf">Proceedings of the 9th Meeting of the State Level Enforcement committee held on 07-10-2026</a>
+      <a href="/sites/default/files/2026-11/Gov.pdf">Proceedings of the 5thMeeting of the State Level Enforcement committee(for Government / Government agency projects) held on 06-11-2026</a>
+      <a href="/sites/default/files/2026-09/8th.pdf">Proceedings of the 8th Meeting of the State Level Enforcement committee held on 22.9.2026</a>
+      <a href="/x/guide.pdf">Inspection Policy &amp; Guidelines</a>`;
+    expect(kspcbMinutes(html).map((m) => [m.date, m.url.split("/").pop()])).toEqual([["2026-10-07", "9th%20ECM.pdf"], ["2026-09-22", "8th.pdf"]]);
+  });
+  it("an approved renewal of a running plant is a renewal; a hospital's or a new consent is not", () => {
+    const text = `1 MPCB-CONSENT-0000111111 M/s. Contoso Chemicals Pvt Ltd, Plot 4, MIDC Taloja Approved Renewal of Consent to Operate 31/12/2031
+      2 MPCB-CONSENT-0000222222 M/s. Fabrikam Hospital, Pune Approved Renewal of Consent to Operate BMW 31/12/2030
+      3 MPCB-CONSENT-0000333333 M/s. Northwind Steel Ltd, Plot 9, Chakan Approved Consent to Establish 31/12/2031`;
+    expect(renewalConsents(consentItems(text)).map((x) => x.name)).toEqual(["Contoso Chemicals Pvt Ltd"]);
+  });
+});

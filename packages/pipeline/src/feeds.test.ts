@@ -62,3 +62,28 @@ describe("more free feeds", () => {
     expect(dgKva("boiler of 5 TPH")).toBeNull();
   });
 });
+
+import { kspcbEvents } from "./kspcb.js";
+import { RENEWAL_OPP } from "./consent-minutes.js";
+describe("Karnataka events and renewal opportunities", () => {
+  const m = { title: "9th SLEC", date: "2026-10-07", url: "https://kspcb.example/9th.pdf" };
+  const read = { meetingDate: "2026-10-07", items: [
+    { name: "Contoso Cement Limited", place: "Gokak, Belagavi", activity: "Cement plant", capacity: "", investment: "Rs 500 crore", kind: "establish_expansion" as const, decision: "approved" as const, asPrinted: "Contoso Cement Limited ... CFE for expansion ... approved" },
+    { name: "Fabrikam Textiles", place: "Doddaballapura", activity: "Apparel unit", capacity: "", investment: "", kind: "renewal" as const, decision: "approved" as const, asPrinted: "Fabrikam Textiles renewal of CFO granted" },
+    { name: "Northwind Layout", place: "x", activity: "Residential layout", capacity: "", investment: "", kind: "establish" as const, decision: "rejected" as const, asPrinted: "Northwind Layout refused" },
+  ] };
+  it("approved plant consents and, when asked, renewals; refusals never", () => {
+    expect(kspcbEvents(m, read, NOW, false).map((e) => [e.opportunity, e.entityName])).toEqual([["public_consents", "Contoso Cement Limited"]]);
+    const all = kspcbEvents(m, read, NOW, true);
+    expect(all.map((e) => e.opportunity)).toEqual(["public_consents", RENEWAL_OPP]);
+    expect((all[0]!.facts as { text: string }).text).toMatch(/As read from the scanned minutes: "Contoso Cement Limited/);
+  });
+  it("a renewal feed adds one collector and one opportunity per target roster that exists", () => {
+    const base = { opportunities: { rosters: { amc: { kind: "company_search" } }, opportunities: {}, feeds: { alert_mail: { enabled: false }, fda_letters: { enabled: false }, cppp: { enabled: false },
+      consent_renewals: { enabled: true, max_age_days: 180, targets: [{ roster: "amc", implies: { what: "AMC", supplier: "service co", industry: "x", stage: "committed" } }, { roster: "missing", implies: { what: "y", supplier: "z", industry: "x", stage: "committed" } }] } } } } as unknown as Pack;
+    const ops = withCodeFeeds(base).opportunities.opportunities;
+    expect(ops[RENEWAL_OPP]).toMatchObject({ kind: "signals" });
+    expect(ops[`${RENEWAL_OPP}:amc`]).toMatchObject({ roster: "amc", events_from: RENEWAL_OPP, implies: { what: "AMC" } });
+    expect(ops[`${RENEWAL_OPP}:missing`]).toBeUndefined();
+  });
+});

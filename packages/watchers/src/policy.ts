@@ -111,7 +111,6 @@ export const SOURCE_POLICY: Record<string, SourcePolicy> = {
   mpcb_consents: { enabled: true, allowedMappings: ["explicit"], note: "disclaimer only, no automated-access clause; minutes PDFs, posted months late" },
   // KSPCB: robots allows (Drupal defaults); no terms / disclaimer page found (404), copyright line only; its committee
   // proceedings (SLEC / ECM) are scanned images with no text layer, so nothing can be read without OCR.
-  spcb_consents: { enabled: false, allowedMappings: [], note: "KSPCB: no terms page; proceedings are scanned PDFs (no text)" },
   // MIDC (midc.maharashtra.gov.in "Disclaimer & Policies"): "Material featured on this website may be reproduced free
   // of charge after taking proper permission by sending mail to us". Off until the operator mails MIDC and gets a yes.
   industrial_allotments: { enabled: false, allowedMappings: [], note: "MIDC copyright policy: reuse only after permission by mail; GIDC / KIADB no robots.txt" },
@@ -135,6 +134,16 @@ export const SOURCE_POLICY: Record<string, SourcePolicy> = {
   // page was not found, so only tender facts are kept: title, reference, body, dates, the tender's own link; no
   // documents). Alert emails you subscribed to (Google Alerts, job alerts) are your own mail (gmail.readonly).
   fda_warning_letters: { enabled: true, allowedMappings: ["explicit"], note: "fda.gov public domain; crawl-delay 30 kept; drug letters to sites in working regions" },
+  // Karnataka SPCB proceedings (Dec 1 2026): robots.txt allows (Drupal defaults), no terms page (404), the board publishes
+  // them for the public; scanned PDFs read by Haiku as page images, one or two a run. Same footing as MPCB's minutes.
+  // Checked Dec 1 2026 and not built: NSE (no connection from our clients, API and RSS alike), the PLI portal
+  // (pli.gov.in: no connection), PESO (peso.gov.in redirects to a dead http page), NGT orders (only a privacy policy,
+  // no terms; judgments sit behind a search form): their signals come from news collectors instead.
+  nse: { enabled: false, allowedMappings: [], note: "no connection from automated clients (API, RSS)" },
+  pli_portal: { enabled: false, allowedMappings: [], note: "pli.gov.in unreachable" },
+  peso: { enabled: false, allowedMappings: [], note: "site redirects to a dead page" },
+  ngt_orders: { enabled: false, allowedMappings: [], note: "no terms page; orders behind a search form" },
+  kspcb_consents: { enabled: true, allowedMappings: ["explicit"], note: "SLEC proceedings PDFs from the home page; scanned, read by Haiku" },
   // FDA import alerts (accessdata.fda.gov/cms_ia, checked Dec 1 2026): public domain, robots.txt allows /cms_ia
   fda_import_alerts: { enabled: true, allowedMappings: ["explicit"], note: "accessdata.fda.gov/cms_ia country + alert pages, 10 s apart" },
   // GDELT DOC API (checked Dec 1 2026): free, but answered 429 even at one request per 5 s; not used
