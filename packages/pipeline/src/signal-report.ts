@@ -1,5 +1,5 @@
 import type { Pack, OpportunityDef, Roster } from "@tell/config";
-import { getDb, marketEvents, eventChecks, rosterMembers, and, eq, gte, sql } from "@tell/db";
+import { getDb, marketEvents, eventChecks, rosterMembers, and, eq, gte, inArray, sql } from "@tell/db";
 import { EVENT_CHECK_FALLBACK_VERSION, EVENT_CHECK_VERSION, type EventCheck, type EventNeed } from "@tell/extract";
 import { entityKey } from "@tell/intel";
 import { gateEvent } from "./event-checks.js";
@@ -35,15 +35,16 @@ export function byIndustry(rows: RosterSignals[], labels: Record<string, string>
 export async function signalReport(pack: Pack, opts: { days?: number; now?: Date } = {}): Promise<{ days: number; checked: number; current: number; industries: IndustrySignals[] }> {
   const now = opts.now ?? new Date(), days = opts.days ?? 30, cfg = pack.opportunities, db = getDb(), region = pack.meta.regions[0] ?? "India";
   const since = new Date(now.getTime() - days * 86_400_000), blocked = supplierBlocked(cfg);
-  const rows = await db.select({ url: marketEvents.url, entity: marketEvents.entityName, facts: marketEvents.facts, c: eventChecks }).from(marketEvents)
+  // "none" checks too: an opportunity with an implied need (`implies`) counts its OWN events whose text names no purchase
+  const rows = await db.select({ url: marketEvents.url, opp: marketEvents.opportunity, entity: marketEvents.entityName, facts: marketEvents.facts, c: eventChecks }).from(marketEvents)
     .innerJoin(eventChecks, eq(eventChecks.url, marketEvents.url))
-    .where(and(eq(eventChecks.verdict, "ok"), gte(eventChecks.version, EVENT_CHECK_FALLBACK_VERSION), gte(marketEvents.eventDate, since)));
-  const events = new Map<string, { entity: string; region: string | null; check: EventCheck }>();
+    .where(and(inArray(eventChecks.verdict, ["ok", "none"]), gte(eventChecks.version, EVENT_CHECK_FALLBACK_VERSION), gte(marketEvents.eventDate, since)));
+  const events = new Map<string, { opp: string; entity: string; region: string | null; check: EventCheck }>();
   let current = 0;
   for (const r of rows) if (!events.has(r.url)) {
     const c = r.c;
-    if (c.version >= EVENT_CHECK_VERSION) current++;
-    events.set(r.url, { entity: r.entity, region: ((r.facts ?? {}) as { region?: string | null }).region ?? null, check: { verdict: c.verdict, happened: c.happened ?? "", quote: c.quote, entitySells: c.entitySells ?? "",
+    if (c.version >= EVENT_CHECK_VERSION && c.verdict === "ok") current++;
+    events.set(r.url, { opp: r.opp, entity: r.entity, region: ((r.facts ?? {}) as { region?: string | null }).region ?? null, check: { verdict: c.verdict, happened: c.happened ?? "", quote: c.quote, entitySells: c.entitySells ?? "",
       entityIndustry: c.entityIndustry ?? "other", where: c.where, stage: c.stage, stageQuote: c.stageQuote, needs: ((c.needs as EventNeed[]) ?? []).filter((n) => !blocked(n)), reason: "", source: "article", gov: (c as { gov?: EventCheck["gov"] }).gov ?? null } as EventCheck });
   }
   const counts = new Map((await db.select({ roster: rosterMembers.roster, n: sql<number>`count(*)::int`, resolved: sql<number>`count(${rosterMembers.accountId})::int` }).from(rosterMembers).groupBy(rosterMembers.roster))
@@ -57,7 +58,9 @@ export async function signalReport(pack: Pack, opts: { days?: number; now?: Date
     const excluded = cfg.exclude_entity_industries.filter((i) => !(op.allow_entity_industries ?? []).includes(i));
     let signals = 0;
     const buyers = new Set<string>();
+    const own = op.events_from ?? found[0];
     for (const e of events.values()) {
+      if (e.check.verdict === "none" && (!op.implies || e.opp !== own)) continue;
       const g = gateEvent(e.check, op, r as Exclude<Roster, { kind: "usaspending_awardees" }>, region, cfg.min_stage, e.region, rid, excluded, now);
       if (g.ok) { signals++; buyers.add(entityKey(e.entity)); }
     }
@@ -65,7 +68,7 @@ export async function signalReport(pack: Pack, opts: { days?: number; now?: Date
     out.push({ rosterId: rid, label: r.label, industry: r.segment, signals, buyers: buyers.size, members: m?.n ?? 0, resolved: m?.resolved ?? 0, verdict: verdictFor(signals, buyers.size) });
   }
   const labels = Object.fromEntries(Object.entries(pack.icp.industries).map(([k, v]) => [k, v.label]));
-  return { days, checked: events.size, current, industries: byIndustry(out, labels) };
+  return { days, checked: [...events.values()].filter((e) => e.check.verdict === "ok").length, current, industries: byIndustry(out, labels) };
 }
 
 const WORD: Record<Verdict, string> = { pitch: "PITCH", weak: "WEAK", none: "SKIP" };

@@ -905,6 +905,15 @@ const GeneralOpp = {
   /** the event's fact-checked stage this opportunity needs at least (early: plans, land, MoUs; committed: approvals,
    *  funding, construction, orders; buying: open tenders, RFQs, hiring drives); unset = opportunities.min_stage */
   min_stage: z.enum(["early", "committed", "buying"]).optional(),
+  /** what this kind of event makes its company buy when the text doesn't say so (a US generic approval: a qualified API
+   *  source for that drug). Used only for this opportunity's own events whose fact-check verified what happened
+   *  (a quote) but found no stated purchase; the lead says the need is implied. */
+  implies: z.object({
+    what: z.string().min(5),
+    supplier: z.string().min(3),
+    industry: z.string().min(2),
+    stage: z.enum(["early", "committed", "buying"]).default("committed"),
+  }).optional(),
   /** industries this opportunity monitors although opportunities.exclude_entity_industries leaves them out (office
    *  fit-out: the companies leasing offices are mostly tech companies) */
   allow_entity_industries: z.array(z.string()).default([]),

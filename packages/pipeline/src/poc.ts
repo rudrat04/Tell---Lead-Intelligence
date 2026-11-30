@@ -1,5 +1,5 @@
 import type { Pack, OpportunityDef, Roster } from "@tell/config";
-import { getDb, accounts, rosterMembers, marketEvents, eventChecks, and, eq, gte } from "@tell/db";
+import { getDb, accounts, rosterMembers, marketEvents, eventChecks, and, eq, gte, inArray } from "@tell/db";
 import { serperNews, companyFromHeadline, readSite, type NewsItem } from "@tell/watchers";
 import { stageRank, EVENT_CHECK_FALLBACK_VERSION, type EventCheck, type EventNeed, type Stage } from "@tell/extract";
 import { entityKey, fullEntityName, topicWords, type SignalPerson } from "@tell/intel";
@@ -118,11 +118,14 @@ export async function buildPoc(pack: Pack, site: string, opts: PocOptions = {}, 
   // 2. stored, fact-checked signals this roster's trade serves
   const since = new Date(now.getTime() - (opts.days ?? 45) * DAY);
   const stored = await db.select({ e: marketEvents, c: eventChecks }).from(marketEvents).innerJoin(eventChecks, eq(eventChecks.url, marketEvents.url))
-    .where(and(eq(eventChecks.verdict, "ok"), gte(eventChecks.version, EVENT_CHECK_FALLBACK_VERSION), gte(marketEvents.eventDate, since)));
+    .where(and(inArray(eventChecks.verdict, ["ok", "none"]), gte(eventChecks.version, EVENT_CHECK_FALLBACK_VERSION), gte(marketEvents.eventDate, since)));
+  const own = op.events_from ?? oppId;
   const cands: Omit<PocLead, "people">[] = [];
   const seenUrl = new Set<string>();
   for (const { e, c } of stored) {
     if (seenUrl.has(e.url)) continue;
+    // a check that found no stated purchase counts only as this opportunity's own event with an implied need
+    if (c.verdict === "none" && (!op.implies || e.opportunity !== own)) continue;
     seenUrl.add(e.url);
     const check = { verdict: c.verdict, happened: c.happened ?? "", quote: c.quote, entitySells: c.entitySells ?? "", entityIndustry: c.entityIndustry ?? "other", where: c.where, stage: c.stage, stageQuote: c.stageQuote, needs: (c.needs as EventNeed[]) ?? [], reason: "", source: "article", gov: (c as { gov?: EventCheck["gov"] }).gov ?? null } as EventCheck;
     const g = gate(check, ((e.facts ?? {}) as { region?: string | null }).region ?? null);

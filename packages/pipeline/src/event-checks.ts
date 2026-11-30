@@ -144,7 +144,17 @@ export type GateResult = { ok: true; need: EventNeed; stage: Stage } | { ok: fal
  * - one of its needs is this group's trade (its industry, and its `must` / keywords when it has them);
  * - a public body's tender still open for a bidder (`direct` need): not awarded, bid date not passed.
  */
-export function gateEvent(c: EventCheck | undefined, op: Exclude<OpportunityDef, { kind: "usaspending_expiring" }>, roster: Roster, beneficiaryRegion: string | null, minStage: Stage, eventRegion: string | null = null, rosterId?: string, excluded?: string[], now: Date = new Date()): GateResult {
+/** A check with the opportunity's implied need (pure; exported for tests): only when the check verified what happened
+ *  (verdict none with a quote: the text names no purchase) and the opportunity says what such an event makes its
+ *  company buy. The need's quote is the verified fact; the stage is the check's, else the implied one. */
+export function withImplied(c: EventCheck | undefined, op: Pick<Exclude<OpportunityDef, { kind: "usaspending_expiring" }>, "implies">): EventCheck | undefined {
+  const i = op.implies;
+  if (!c || !i || c.verdict !== "none" || !c.quote || c.needs.length) return c;
+  return { ...c, verdict: "ok", stage: c.stage ?? i.stage, needs: [{ what: i.what, supplier: i.supplier, industry: i.industry, quote: c.quote, group: null, role: "direct", implied: true }] };
+}
+
+export function gateEvent(c0: EventCheck | undefined, op: Exclude<OpportunityDef, { kind: "usaspending_expiring" }>, roster: Roster, beneficiaryRegion: string | null, minStage: Stage, eventRegion: string | null = null, rosterId?: string, excluded?: string[], now: Date = new Date()): GateResult {
+  const c = withImplied(c0, op);
   if (!c) return { ok: false, why: "unchecked" };
   if (c.verdict === "unclear") return { ok: false, why: "unclear" };
   if (c.verdict !== "ok" || !c.needs.length || !c.stage) return { ok: false, why: "no-need" };

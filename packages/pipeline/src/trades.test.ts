@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { Pack } from "@tell/config";
 import type { EventCheck } from "@tell/extract";
 import { normSupplier, tradeId, tradesFrom, withTrades, cleanSupplier, supplierBlocked } from "./trades.js";
-import { gateEvent } from "./event-checks.js";
+import { gateEvent, withImplied } from "./event-checks.js";
 
 const US = "United States of America";
 const pack = {
@@ -97,5 +97,14 @@ describe("job posts for a new site", () => {
   it("a requirement about the candidate, or a staffing agency's post, is not", () => {
     expect(jobsEvents([job("Exposure to greenfield projects and plant commissioning will be preferred.")], op, new Date())).toHaveLength(0);
     expect(jobsEvents([job("Our client is setting up a new plant in Pune.", "Woodgrove Staffing Solutions")], op, new Date())).toHaveLength(0);
+  });
+  it("an implied need: only for a verified event whose text names no purchase, and marked as implied", () => {
+    const op = { implies: { what: "a qualified API source for the approved drug", supplier: "API manufacturer", industry: "pharma", stage: "committed" } } as never;
+    const none = check({ verdict: "none", quote: "Contoso Pharma gets USFDA approval for a generic tablet", needs: [], stage: null });
+    expect(withImplied(none, op)!.needs).toEqual([{ what: "a qualified API source for the approved drug", supplier: "API manufacturer", industry: "pharma", quote: "Contoso Pharma gets USFDA approval for a generic tablet", group: null, role: "direct", implied: true }]);
+    expect(withImplied(none, op)!).toMatchObject({ verdict: "ok", stage: "committed" });
+    expect(withImplied(check({ verdict: "unclear", quote: null }), op)!.verdict).toBe("unclear");
+    expect(withImplied(check({ verdict: "none", quote: null }), op)!.verdict).toBe("none");
+    expect(withImplied(none, {} as never)).toBe(none);
   });
 });

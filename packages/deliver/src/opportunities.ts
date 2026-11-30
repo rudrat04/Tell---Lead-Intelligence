@@ -189,7 +189,7 @@ export function oppBrief(l: OppLead, now: Date): string {
     ...(thePlay(l) ? [thePlay(l)] : []),
     "",
     "4. THE OPPORTUNITY",
-    ...(e0?.need ? [`They will need: ${e0.need.what} (from: "${e0.need.quote}")`] : []),
+    ...(e0?.need ? [e0.need.implied ? `They will need: ${e0.need.what} (implied by: "${e0.need.quote}")` : `They will need: ${e0.need.what} (from: "${e0.need.quote}")`] : []),
     ...(roleLine(l, now) ? [`How they win it: ${roleLine(l, now)}`] : []),
     ...(l.precedents?.length ? ["Won similar tenders before (not a claim they are bidding now):", ...l.precedents.map((p) => `- ${precedentText(p)}\n  ${p.url}`)] : []),
     `Next step: ${nextStep(l)}`,
@@ -302,7 +302,7 @@ export function oppMessage(l: OppLead, deliveryId: string | null, now: Date, tes
   const facts = [a.region, a.sizeBand && `${a.sizeBand} people`, a.domain].filter(Boolean).map((x) => tgEsc(String(x))).join(" · ");
   const people = reachList(c);
   const lines = [
-    ...(compact ? [] : [...signalBlock([l], now), ...(l.events[0]?.need ? ["", "🛒 <b>What it makes them buy</b>", `• ${tgEsc(l.events[0].need.what)}`] : []), ...(l.signalContacts?.length ? ["", ...signalPeopleBlock(l)] : []), ...(l.precedents?.length ? ["", ...precedentBlock(l)] : []), ...(customersBlock(l).length ? ["", ...customersBlock(l)] : []), "", "━━━━━━━━━━", ""]),
+    ...(compact ? [] : [...signalBlock([l], now), ...(l.events[0]?.need ? ["", "🛒 <b>What it makes them buy</b>", `• ${tgEsc(l.events[0].need.what)}${l.events[0].need.implied ? " <i>(implied by the event, not stated in it)</i>" : ""}`] : []), ...(l.signalContacts?.length ? ["", ...signalPeopleBlock(l)] : []), ...(l.precedents?.length ? ["", ...precedentBlock(l)] : []), ...(customersBlock(l).length ? ["", ...customersBlock(l)] : []), "", "━━━━━━━━━━", ""]),
     `🏭 <b>${tgLink(`https://${a.domain}`, a.name ?? a.domain)}</b>`,
     ...(facts ? [`<i>${facts}</i>`] : []),
     ...(a.description ? [tgEsc(a.description)] : []),
@@ -381,7 +381,7 @@ async function earlierSends(urls: string[], before: Date): Promise<Map<string, E
 export function signalMessage(group: OppLead[], now: Date, earlier?: EarlierSend): TgMessage {
   // the people shown: the signal side's (the first lead that has them; a tender's winner when its suppliers carry it)
   const l = group.find((x) => x.signalContacts?.length) ?? group[0]!;
-  const needs = [...new Set(group.map((x) => x.events[0]?.need?.what).filter((x): x is string => !!x))];
+  const needs = [...new Set(group.map((x) => x.events[0]?.need).filter((n): n is NonNullable<typeof n> => !!n?.what).map((n) => (n.implied ? `${n.what} (implied by the event, not stated in it)` : n.what)))];
   return { text: [
     ...signalBlock(group, now),
     ...(earlier ? ["", `🔁 <i>${tgEsc(earlierLine(earlier, now, group.map((x) => x.account.name ?? x.account.domain)))}</i>`] : []),

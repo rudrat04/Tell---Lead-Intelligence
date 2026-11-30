@@ -40,7 +40,10 @@ export interface EventNeed { what: string; supplier: string; industry: string; q
   /** the supplier group (roster id) that sells it, or none */
   group?: string | null;
   /** unset on checks older than v5: direct */
-  role?: NeedRole }
+  role?: NeedRole;
+  /** not stated in the text: the opportunity's `implies` (what such an event makes its company buy, the operator's
+   *  market knowledge); the fact it rests on is still the check's verified quote */
+  implied?: boolean }
 
 /** Where a public body's work is in its life (derived in code, `govPhase`): planned (scheme, budget, land, DPR),
  *  open (tender / RFP live), awarded (a winner named), executing (work under way, no winner in the text). */
