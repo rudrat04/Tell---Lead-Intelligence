@@ -18,6 +18,8 @@ import { withConsentEvents } from "./consent-minutes.js";
 export const ALERT_OPP = "alert_mail";
 export const FDA_OPP = "fda_letters";
 export const IMPORT_ALERT_OPP = "fda_import_alerts";
+/** headlines found by client briefs (pipeline/brief.ts): stored as signals, routed by their needs like news */
+export const BRIEF_OPP = "brief_search";
 const DAY = 86_400_000;
 const FDA_SEEN = "fda_letters";
 
@@ -38,6 +40,7 @@ const feedTarget = (p: Pack, f: { roster?: string; implies?: Pack["opportunities
 /** The pack with every code-added collector: imported tenders, consents, and the free feeds that are on (pure). */
 export function withCodeFeeds(pack: Pack): Pack {
   const p = withConsentEvents(withTenderImports(pack)), f = p.opportunities.feeds, add: Record<string, OpportunityDef> = {};
+  if (!p.opportunities.opportunities[BRIEF_OPP]) add[BRIEF_OPP] = feedOpp("Searches from client briefs", "A signal found while building a client's sample: what the company must buy now.", 60);
   if (f?.alert_mail.enabled && !p.opportunities.opportunities[ALERT_OPP]) add[ALERT_OPP] = feedOpp("Your alert emails (Google Alerts, job alerts)", "A signal from an alert you subscribed to: what the company must buy now.", f.alert_mail.max_age_days);
   if (f?.fda_letters.enabled && !p.opportunities.opportunities[FDA_OPP]) add[FDA_OPP] = feedOpp("USFDA warning letters", "A drug site got a USFDA warning letter: remediation, validation and equipment budgets follow fast.", f.fda_letters.max_age_days, feedTarget(p, f.fda_letters));
   if (f?.import_alerts?.enabled && !p.opportunities.opportunities[IMPORT_ALERT_OPP]) add[IMPORT_ALERT_OPP] = feedOpp("USFDA import alerts", "A drug site was put on a USFDA import alert: it can't ship to the US until it shows compliance.", f.import_alerts.max_age_days, feedTarget(p, f.import_alerts));

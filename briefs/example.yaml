@@ -1,0 +1,20 @@
+# Example client brief (pnpm brief briefs/example.yaml [--sheet]). Copy it per prospect; briefs/ is git-ignored except this file.
+client: Industrial hoist and machine installation company (Bangalore)
+sells: full machine installation (unloading, rigging, positioning, switch-on) plus hoists and EOT cranes
+regions: [ Karnataka, Tamil Nadu, Telangana, Andhra Pradesh, Kerala ]
+priority_areas: [ Bengaluru, Hosur, Chennai, Sriperumbudur, Oragadam, Coimbatore, Hyderabad ]
+places: [ Bangalore, Mysuru, Tumakuru, Dharwad, Hubballi, Belagavi, Kolar, Harohalli, Devanahalli, Vijayapura, Krishnagiri, Shoolagiri, Ranipet, Madurai, Tiruchirappalli, Trichy, Manapparai, Salem, Erode, Tiruppur, Thoothukudi, Visakhapatnam, Vizag, Sri City, Anantapur, Nellore, Kakinada, Zaheerabad, Sangareddy, Wargal, Kochi, KIADB, SIPCOT, TSIIC, APIIC ]
+days: 60
+topics: [ "new manufacturing plant", "factory construction begins", "plant expansion new production line", "relocates manufacturing plant", "industrial park land allotted plant" ]
+queries: [ "machine tool maker sets up facility Bengaluru", "KIADB land allotted manufacturing unit", "SIPCOT industrial park new factory", "Sri City new plant" ]
+searches: 24
+must: "(?i)machin|equipment|production line|lines?\\b|press|cnc|extru|moulding|molding|compressor|genset|furnace|boiler|turbine|assembly|crane|hoist|erection|installation|shed|factory|plant construction|manufacturing facility|bottling|process"
+# public bodies and tenders are not what an installer sells to (an older check may lack the public-body flag)
+exclude: "(?i)powergrid|ntpc|railway|municipal|authority|government|ministry|corporation of|board\\b"
+score:
+  bonus:
+    - { pattern: "(?i)crane|hoist|erection|install|rigging|material handling|conveyor", points: 6 }
+not_covered:
+  - "Heavy machinery imports via Chennai port / Bangalore ICD / Hyderabad (customs trade data is paid)"
+  - "Consent to Establish lists from the southern pollution boards (Karnataka's are scanned PDFs; the others publish none)"
+  - "KIADB / SIPCOT / TSIIC allotment lists (no public list; only what the news reports)"

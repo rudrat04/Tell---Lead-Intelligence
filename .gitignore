@@ -22,3 +22,6 @@ NICHE-SIGNALS.md
 # free lists built for leads (pnpm list): they name companies
 lists/
 NEXT-BUILD.md
+
+briefs/*
+!briefs/example.yaml

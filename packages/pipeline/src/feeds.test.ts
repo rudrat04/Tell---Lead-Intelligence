@@ -8,7 +8,7 @@ describe("free feeds", () => {
   it("adds only the feeds that are on, with every field the ranking reads", () => {
     const base = { opportunities: { opportunities: {}, feeds: { alert_mail: { enabled: true, per_run: 20, max_age_days: 45 }, fda_letters: { enabled: false, per_run: 4, max_age_days: 90 }, cppp: { enabled: true, pages: 5 } } } } as unknown as Pack;
     const ops = withCodeFeeds(base).opportunities.opportunities;
-    expect(Object.keys(ops).sort()).toEqual([ALERT_OPP, "import_tenders", "public_consents"].sort());
+    expect(Object.keys(ops).sort()).toEqual([ALERT_OPP, "brief_search", "import_tenders", "public_consents"].sort());
     expect(ops[ALERT_OPP]).toMatchObject({ kind: "signals", types: [], allow_entity_industries: [], beneficiary_regions: [], verify: true, max_age_days: 45 });
     expect(ops[FDA_OPP]).toBeUndefined();
   });
