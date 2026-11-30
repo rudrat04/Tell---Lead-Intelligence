@@ -31,7 +31,7 @@ const GROUP: Record<Serves, string> = { opportunities: "Opportunity leads", lega
 
 /** The registry as text: grouped by what it serves, each source with its status, pack switch, caps (with today's use
  *  when known) and flags (pure; exported for tests). */
-export function formatSources(pack: unknown, used: Record<string, CapUse>, opts: { now?: Date; legacyOn?: boolean; sources?: SourceDef[] } = {}): string {
+export function formatSources(pack: unknown, used: Record<string, CapUse>, opts: { now?: Date; legacyOn?: boolean; sources?: SourceDef[]; steps?: { id: string; model: string; cap: CapName; serves: string; version: string }[] } = {}): string {
   const list = opts.sources ?? SOURCES, lines: string[] = [];
   const count = (st: string) => list.filter((s) => s.status === st).length;
   lines.push(`Sources: ${list.length} (${count("active")} active, ${count("trial")} trial, ${count("paused")} paused, ${count("retired")} retired)`);
@@ -59,6 +59,10 @@ export function formatSources(pack: unknown, used: Record<string, CapUse>, opts:
   if (other.length && !opts.sources) {
     lines.push("", "Other caps (config/src/caps.ts)");
     for (let i = 0; i < other.length; i += 3) lines.push(`  ${other.slice(i, i + 3).map((n) => { const u = (CAPS[n] as CapDef).usage; return capText(n, u ? used[u] : undefined); }).join(", ")}`);
+  }
+  if (opts.steps?.length) {
+    lines.push("", "LLM steps (extract/src/steps.ts; version = hash of the prompt with this pack)");
+    for (const st of opts.steps) { const u = (CAPS[st.cap] as CapDef).usage; lines.push(`  ${st.id.padEnd(17)} ${st.model.padEnd(6)} v${st.version}  ${st.serves.padEnd(13)} ${capText(st.cap, u ? used[u] : undefined)}`); }
   }
   lines.push("", `${flagged} source${flagged === 1 ? "" : "s"} flagged.`);
   return lines.join("\n");

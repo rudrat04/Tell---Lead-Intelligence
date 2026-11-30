@@ -495,6 +495,26 @@ export const opportunityMatches = pgTable("opportunity_matches", {
   matchedAt: ts("matched_at").notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.eventId, t.accountId] }), index("opportunity_matches_account_idx").on(t.accountId)]);
 
+/** Why each company did or didn't get an opportunity lead in a run (pipeline/src/opps/trace.ts): one row per company x
+ *  opportunity (and per event the gate dropped) with the stage it stopped at and why, or "lead". Written on real runs
+ *  only; kept 30 days by the janitor. Answers "why didn't X get this?" with one query (`pnpm leads:why`). */
+export const leadTrace = pgTable("lead_trace", {
+  id: id(),
+  /** the IST day of the run */
+  day: text("day").notNull(),
+  accountId: uuid("account_id").notNull().references(() => accounts.id),
+  opportunity: text("opportunity").notNull(),
+  /** the event the row is about (gate drops); null = the company x opportunity as a whole */
+  eventUrl: text("event_url"),
+  /** where it stopped: gate | best | held | proof | pool | min_score | cut | lead */
+  stage: text("stage").notNull(),
+  /** the reason code (gate: unchecked, unclear, no-need, early, elsewhere, peer, bid-closed, not-their-trade, too-big ...) */
+  reason: text("reason").notNull(),
+  /** the display score when it stopped (0-100) */
+  score: real("score"),
+  at: ts("at").notNull().defaultNow(),
+}, (t) => [index("lead_trace_day_idx").on(t.day), index("lead_trace_account_idx").on(t.accountId)]);
+
 /** Proof checks (opportunities): does this beneficiary's own website show it can serve what the event needs? One row
  *  per account + event, re-checked after FIT_CHECK_DAYS. `proof` is one sentence copied from its site (a fact). */
 export const fitChecks = pgTable("fit_checks", {

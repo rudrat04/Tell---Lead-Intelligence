@@ -43,6 +43,8 @@ export async function runJanitor(opts: { tight?: boolean } = {}): Promise<Janito
     and not exists (select 1 from deliveries dl where dl.account_id = p.account_id)
     and not exists (select 1 from emails e where e.person_id = p.id)`);
   await count("people_searches", sql`delete from people_searches where searched_at < now() - ${d(90)}::interval`);
+  // why each company did or didn't get an opportunity lead: 30 days
+  await count("lead_trace", sql`delete from lead_trace where at < now() - ${d(30)}::interval`);
   // run logs: 90 days
   await count("runs", sql`delete from runs where started_at < now() - ${d(90)}::interval and task not like 'digest%'`);
   // snapshots: keep the latest per account and kind; older changed snapshots after 180 days

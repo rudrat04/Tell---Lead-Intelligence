@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { loadFixturePack, OpportunitiesSchema, type Pack } from "@tell/config";
 import { startTestDb, type TestDb } from "@tell/db/testing";
-import { getDb, accounts, rosterMembers, marketEvents, eventChecks, deliveries } from "@tell/db";
+import { getDb, accounts, rosterMembers, marketEvents, eventChecks, deliveries, leadTrace } from "@tell/db";
 import { EVENT_CHECK_VERSION, type EventCheck, type LlmClient } from "@tell/extract";
 import { matchOpportunity, rankOpportunityLeads, oppDelivers, type OppLead, type CompanyReach } from "@tell/pipeline";
 import { bySignal, signalMessage, oppMessage } from "@tell/deliver";
@@ -263,6 +263,33 @@ describe("replay day: what each lead says", () => {
     expect(calls.people).toBe(1);
     expect(calls.upgrade).toEqual([["basalthoists.example", "granitecranes.example", "onyxconstructions.example"]]);
     expect(calls.reach).toEqual([["basalthoists.example", "onyxconstructions.example"]]);
+  });
+});
+
+describe("replay day: the lead trace", () => {
+  it("every company that was considered says where it stopped and why (lead_trace)", async () => {
+    const rows = await getDb().select().from(leadTrace);
+    expect(new Set(rows.map((r) => r.day))).toEqual(new Set(["2026-11-30"]));
+    const byCompany: Record<string, string[]> = {};
+    for (const r of rows) if (!r.eventUrl || r.stage === "lead") (byCompany[domainOf(r.accountId)] ??= []).push(`${r.stage}: ${r.reason}`);
+    for (const k of Object.keys(byCompany)) byCompany[k]!.sort();
+    expect(byCompany).toEqual({
+      "granitecranes.example": ["lead: sent"],
+      "onyxconstructions.example": ["lead: sent"],
+      "basalthoists.example": ["lead: sent"],
+      "quartzlifting.example": ["proof: their site doesn't show the fit"],
+      "jaspercranes.example": ["held: sent 2026-11-25, nothing new since"],
+      "marblebuilders.example": ["gate: no event passed the gate"],
+      // never matched, so never traced: out of region (slate), paused roster (feldspar)
+    });
+  });
+
+  it("the gate's per-event drops name the event and the rule", async () => {
+    const rows = await getDb().select().from(leadTrace);
+    const gate = (domain: string) => rows.filter((r) => r.eventUrl && r.stage === "gate" && domainOf(r.accountId) === domain).map((r) => `${r.eventUrl!.split("/").pop()} ${r.reason}`).sort();
+    expect(gate("marblebuilders.example")).toEqual(["e4-awarded bid-closed", "e5-open-tender too-big"]);
+    expect(gate("onyxconstructions.example")).toEqual(["e4-awarded bid-closed"]);
+    expect(gate("granitecranes.example")).toEqual(["e3-peer peer", "e7-unclear unclear"]);
   });
 });
 

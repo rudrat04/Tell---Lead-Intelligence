@@ -40,6 +40,7 @@
     "enrich:requests": "tsx scripts/enrich-requests.ts",
     "drafts:requests": "tsx scripts/draft-requests.ts",
     "opps": "tsx scripts/opps.ts",
+    "leads:why": "tsx scripts/leads-why.ts",
     "tune": "tsx scripts/tune.ts",
     "forget": "tsx scripts/forget.ts",
     "network": "tsx scripts/network.ts",

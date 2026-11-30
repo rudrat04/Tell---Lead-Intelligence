@@ -1,0 +1,23 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`LLM steps > prompt versions (update with -u when you change a prompt on purpose) 1`] = `
+{
+  "alert_mail": "2131b478",
+  "analyst": "eaa8c240",
+  "award_check": "ee430769",
+  "bidders": "8f4ae4b7",
+  "event_check": "1e6e2bda",
+  "fit_check": "8b005fd6",
+  "judge": "0a98716a",
+  "lead_explain": "3cbb130e",
+  "opp_draft": "60b41a35",
+  "play_builder": "9c768837",
+  "post_extract": "aa2711a7",
+  "post_verify": "c1ebc1fd",
+  "precedents": "3ffd7b08",
+  "research": "5fceaa7b",
+  "scanned_consents": "ed9f74a4",
+  "signal_owners": "6969194a",
+  "tender_mail": "e69dde6c",
+}
+`;

@@ -7,6 +7,7 @@ import "dotenv/config";
 import { loadPack, CAPS, type CapDef } from "@tell/config";
 import { getDb, usageDaily, inArray } from "@tell/db";
 import { formatSources, istDay, type CapUse } from "@tell/pipeline";
+import { LLM_STEPS, stepVersion } from "@tell/extract";
 
 const pack = await loadPack();
 // each counter over its own period: today for daily caps (with the limit that run recorded), this month for monthly
@@ -26,5 +27,6 @@ if (process.env.DATABASE_URL) {
     }
   } catch (e) { console.log(`(usage not read: ${(e as Error).message.slice(0, 80)})`); }
 }
-console.log(formatSources(pack, used, { legacyOn: process.env.LEGACY_LEADS === "on" }));
+const steps = LLM_STEPS.map((s) => ({ id: s.id, model: s.model, cap: s.cap, serves: s.serves, version: stepVersion(s, pack) }));
+console.log(formatSources(pack, used, { legacyOn: process.env.LEGACY_LEADS === "on", steps }));
 process.exit(0);
