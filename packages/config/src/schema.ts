@@ -1017,7 +1017,7 @@ export const OpportunitiesSchema = z.object({
       /** letter pages opened a run */
       per_run: z.number().int().min(0).max(20).default(4),
       max_age_days: z.number().int().min(1).max(365).default(90),
-    }).default({ enabled: false, pages: 2, per_run: 4, max_age_days: 90 }),
+    }).default({ enabled: false, per_run: 4, max_age_days: 90 }),
     /** CPPP tenders as GeM republishes them (gem.gov.in/cppp), kept when the title or body matches `must` */
     cppp: z.object({
       enabled: z.boolean().default(false),

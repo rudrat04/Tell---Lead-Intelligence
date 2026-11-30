@@ -129,7 +129,7 @@ export async function buildPoc(pack: Pack, site: string, opts: PocOptions = {}, 
     seenUrl.add(e.url);
     const check = { verdict: c.verdict, happened: c.happened ?? "", quote: c.quote, entitySells: c.entitySells ?? "", entityIndustry: c.entityIndustry ?? "other", where: c.where, stage: c.stage, stageQuote: c.stageQuote, needs: (c.needs as EventNeed[]) ?? [], reason: "", source: "article", gov: (c as { gov?: EventCheck["gov"] }).gov ?? null } as EventCheck;
     const g = gate(check, ((e.facts ?? {}) as { region?: string | null }).region ?? null);
-    if (g.ok) cands.push({ entity: e.entityName, quote: e.quote, url: e.url, date: new Date(e.eventDate), stage: g.stage, stageQuote: check.stageQuote, happened: check.happened, entitySells: check.entitySells, where: check.where, need: g.need, source: "stored" });
+    if (g.ok) cands.push({ entity: e.entityName, quote: e.quote, url: e.url, date: e.eventDate ? new Date(e.eventDate) : e.lastSeenAt ? new Date(e.lastSeenAt) : now, stage: g.stage, stageQuote: check.stageQuote, happened: check.happened, entitySells: check.entitySells, where: check.where, need: g.need, source: "stored" });
   }
   const storedPassed = cands.length;
 
