@@ -1,6 +1,6 @@
 /**
  * Leads Sheet commands.
- *   pnpm sheet:setup <pack-dir>   create the Sheet (Leads + Gigs tabs) and save its id into <pack-dir>/delivery.yaml
+ *   pnpm sheet:setup <pack-dir>   create the Sheet (Leads + Opportunities tabs) and save its id into <pack-dir>/delivery.yaml
  *                                 (then `pnpm pack:push <pack-dir> <prefix>` so the daily run uses it)
  *   pnpm sheet:sync               append pending lead rows + read your labels back (counts only: safe for CI)
  */

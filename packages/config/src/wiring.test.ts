@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { loadFixturePack } from "./fixture.js";
 import { PackSchema, type Pack } from "./schema.js";
-import { industryMap, packWarnings, nicheFeeds, capabilitiesFor, industryCounts, industriesIgnoring } from "./wiring.js";
+import { industryMap, packWarnings, nicheFeeds, industryCounts, industriesIgnoring } from "./wiring.js";
 
 const base = async () => structuredClone(await loadFixturePack()) as unknown as Record<string, any>;
 const issues = (p: unknown) => { const r = PackSchema.safeParse(p); return r.success ? [] : r.error.issues.map((i) => i.message); };
@@ -23,11 +23,6 @@ describe("industry wiring checks (pack:check)", () => {
     const p = await base();
     p.icp.industries = { software: ind("Software", ["no_such_type"]) };
     expect(issues(p).join()).toMatch(/unknown signal type "no_such_type"/);
-  });
-  it("a capability scoped to an unknown industry", async () => {
-    const p = await base();
-    p.capabilities = { capabilities: [{ id: "x", name: "X", deliver: "a useful thing", free: true, good_for: "", industries: ["nowhere"] }] };
-    expect(issues(p).join()).toMatch(/unknown industry "nowhere"/);
   });
 });
 
@@ -76,13 +71,6 @@ describe("industry map (pack:map)", () => {
     });
     expect(industryMap(p)[0]!.imported).toEqual(["anda_approved"]);
     expect(packWarnings(p).join("\n")).not.toMatch(/no source writes/);
-  });
-  it("capabilities go only to their industries; unscoped ones go everywhere", async () => {
-    const cap = (id: string, industries: string[]) => ({ id, name: id, deliver: "a useful thing", free: true, good_for: "", industries });
-    const p = { capabilities: { capabilities: [cap("permits", ["construction"]), cap("review", [])] } } as Pick<Pack, "capabilities">;
-    expect(capabilitiesFor(p, "construction").map((c) => c.id)).toEqual(["permits", "review"]);
-    expect(capabilitiesFor(p, "pharma").map((c) => c.id)).toEqual(["review"]);
-    expect(capabilitiesFor(p, null).map((c) => c.id)).toEqual(["review"]);
   });
 });
 

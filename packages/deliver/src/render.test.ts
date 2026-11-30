@@ -14,7 +14,7 @@ const score = (o: Partial<AccountScore> = {}): AccountScore => ({
   plays: [{ id: "struggling_to_hire", title: "Struggling to hire ops", angle: "Bridge while they hire.", evidence: [ev({})] }], ...o,
 });
 const result = (leads: number): ScoreRunResult => ({
-  configVersion: "example-gtm@abc", scored: 10, eligible: 9, playsMatched: 3, criticDropped: {}, belowMinScore: 0, factsCandidates: [], gapCandidates: [], playCandidates: [], judgeCandidates: [], personLeads: [],
+  configVersion: "example-gtm@abc", scored: 10, eligible: 9, playsMatched: 3, criticDropped: {}, belowMinScore: 0, factsCandidates: [], gapCandidates: [], playCandidates: [], personLeads: [],
   ranking: {
     leads: Array.from({ length: leads }, (_, i) => ({ account: { id: `a${i}`, domain: `acme${i}.com`, name: `Acme ${i}`, sizeBand: "2-10", region: "India", segment: "b2b" }, score: score(), incomplete: false, recentlyDelivered: false, newSinceDelivery: false })),
     watchlist: [], held: { incomplete: 0, recentlyDelivered: 0 },
@@ -68,17 +68,6 @@ describe("people-first digest", () => {
   });
 });
 
-describe("freelance gigs section", () => {
-  it("lists gigs with apply links and source attribution (Remote OK / Himalayas terms)", () => {
-    const gig = { id: "g1", source: "himalayas", title: "Fractional RevOps Lead", company: "Acme", url: "https://himalayas.app/companies/acme/jobs/x", applyUrl: "https://himalayas.app/companies/acme/jobs/x/apply", employmentType: "Contractor", location: "Worldwide", postedAt: null };
-    const e = renderDigest(result(1), pack, health, "2026-11-12", undefined, [gig]);
-    expect(e.subject).toContain("+ 1 gig");
-    expect(e.html).toContain('href="https://himalayas.app/companies/acme/jobs/x/apply"');
-    expect(e.html).toContain('via <a href="https://himalayas.app/companies/acme/jobs/x"');
-    expect(e.text).toContain("via Himalayas");
-  });
-});
-
 describe("sheet row", () => {
   it("is keyed by column name, leaves your columns empty, names the person; email cells hold the address only", () => {
     const contact = { person: { name: "Riya Sample", role: "Founder/CEO", linkedin: "https://linkedin.com/in/riya", source: "yc" }, persona: "Founder / CEO", note: "" };
@@ -90,7 +79,7 @@ describe("sheet row", () => {
     expect(row.Timing).toBe(""); // only with the pack calendar
     expect(row["Enrich email"]).toBe(""); // only with a find-email link
     expect(row.Score).toMatch(/^\d+$/);
-    expect(row["ICP fit" as never]).toBeUndefined(); // one score only (the judged one in judged mode)
+    expect(row["ICP fit" as never]).toBeUndefined(); // one score only
     expect(row.LinkedIn).toBe("https://linkedin.com/in/riya");
     expect(row.Email).toBeUndefined(); // no address known: empty, not a guess
     const timed = leadSheetRow(result(1).ranking.leads[0]!, contact, "2026-11-13", undefined, "", undefined, pack.icp.calendar, "https://w.test/e?d=x&s=y");
@@ -184,7 +173,7 @@ describe("safeHref", () => {
 describe("one-tap label buttons", () => {
   it("appear only when links are passed (real sends)", () => {
     const links = new Map([["a0", { good: "https://w.test/l?v=good", bad: "https://w.test/l?v=bad" }]]);
-    expect(renderDigest(result(1), pack, health, "2026-11-14", undefined, [], undefined, links).html).toContain("👍&nbsp; Good");
+    expect(renderDigest(result(1), pack, health, "2026-11-14", undefined, undefined, links).html).toContain("👍&nbsp; Good");
     expect(renderDigest(result(1), pack, health, "2026-11-14").html).not.toContain("👍&nbsp; Good");
   });
 });
@@ -206,7 +195,7 @@ describe("alerts: contract size from the quote", () => {
   });
   it("touch back: past leads with a new fact get their own section, apart from today's list", () => {
     const t = { company: "Northwind Labs", domain: "northwind.test", person: "Asha Rao", daysSince: 23, fact: "Now hiring: Head of Sales", url: "https://jobs.example/9", drafted: true };
-    const e = renderDigest(result(1), pack, health, "2026-11-21", undefined, [], undefined, undefined, [], [t]);
+    const e = renderDigest(result(1), pack, health, "2026-11-21", undefined, undefined, undefined, [], [t]);
     expect(e.html).toContain("Touch back: new since you saw them (1)");
     expect(e.html).toContain("follow-up draft in the Sheet");
     expect(e.text).toContain("Northwind Labs (Asha Rao), sent 23 days ago: Now hiring: Head of Sales");

@@ -46,14 +46,4 @@ describe("industry scope", () => {
     expect(ok.plays.map((p) => p.id)).toEqual(["shortage_relaunch"]);
     expect(ok.evidence.map((x) => x.type)).toEqual(["shortage_anda_dormant"]);
   });
-  it("judged mode: an industry with no free step on offer is never a lead", () => {
-    const cap = (id: string, industries: string[]) => ({ id, name: id, deliver: "something useful", free: true, good_for: "", industries });
-    const judged: Pack = { ...pack, signals: { ...pack.signals, score: { ...pack.signals.score, mode: "judged" } }, capabilities: { capabilities: [cap("list_federal_buyers", ["pharma"])] } };
-    const facts = (segment: string | null) => ({ sizeBand: "11-50", region: null, segment });
-    expect(scoreAccount([shortage], facts("pharma"), judged).needsJudge).toBe(true);
-    const sw = scoreAccount([hiring], facts("software"), judged);
-    expect(sw.eligible).toBe(false);
-    expect(sw.needsJudge).toBeUndefined();
-    expect(scoreAccount([e("explicit_hire_request", "explicit")], facts(null), judged).eligible).toBe(false);
-  });
 });

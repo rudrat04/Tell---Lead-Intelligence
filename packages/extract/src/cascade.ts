@@ -5,8 +5,6 @@ export interface GateDeps {
   llm: LlmClient;
   /** Gate 1 (free rules), injected from @tell/intel to keep packages decoupled */
   gate1: (text: string) => { pass: boolean; reason: string; injectionFlag: boolean };
-  /** Gate 2 (exemplar similarity). Optional until embeddings land. */
-  gate2?: (text: string) => Promise<{ pass: boolean; reason: string }>;
   /** business-specific prompt parts (pack extractor.yaml) */
   extractor: ExtractorConfig;
   /** Gate 3 strengths below this are not signals (pack signals.min_post_strength) */
@@ -28,12 +26,6 @@ export async function runCascade(deps: GateDeps, text: string): Promise<CascadeR
   log.push(`gate1: ${g1.reason}`);
   if (!g1.pass) return { status: "rejected", gate: 1, reason: g1.reason, log };
   if (g1.injectionFlag) return { status: "uncertain", gate: 1, reason: "instruction-like text aimed at AI", log };
-
-  if (deps.gate2) {
-    const g2 = await deps.gate2(text);
-    log.push(`gate2: ${g2.reason}`);
-    if (!g2.pass) return { status: "rejected", gate: 2, reason: g2.reason, log };
-  }
 
   const g3 = await extractPost(deps.llm, text, deps.extractor);
   if (!g3.ok) {

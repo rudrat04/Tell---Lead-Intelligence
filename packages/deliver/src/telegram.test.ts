@@ -34,10 +34,6 @@ describe("telegram delivery", () => {
     expect(verified.buttons!.flat().map((b) => b.data)).toEqual([`g:${D}`, `b:${D}`]);
     expect(leadMessage(lead as any, c as any, undefined, D, "2026-11-21", pack, true).buttons).toBeUndefined();
   });
-  it("judged leads show the judge's ratings, not the old parts", () => {
-    const judged = { ...lead, score: { ...score, priority: 0.72, judged: { rubric: { specific: 4, urgent: 3, prize: 2, deliverable: 4 }, learnedRate: null, learnedN: 0 } } };
-    expect(tgScore(judged.score as any)).toBe("Score 72 · specific 4/5 · urgent 3/5 · prize 2/5 · deliverable 4/5");
-  });
   it("summary counts leads per list", () => {
     const r = { ranking: { leads: [lead, { ...lead, group: "Niche" }], watchlist: [], held: { incomplete: 0, recentlyDelivered: 0 } } } as unknown as ScoreRunResult;
     expect(summaryMessage(r, "2026-11-21", { touchBacks: 2 }).text).toBe("<b>2 leads for 2026-11-21</b>\n• India: 1\n• Niche: 1\n↩️ 2 past leads have a new fact (Touch back in the Sheet)");

@@ -1,7 +1,7 @@
 import type { Pack } from "@tell/config";
 import { emailCells, type LeadRow } from "./sheets.js";
 import type { Evidence } from "@tell/intel";
-import type { ScoreRunResult, DigestGig, ChampionMove } from "@tell/pipeline";
+import type { ScoreRunResult, ChampionMove } from "@tell/pipeline";
 import { firstName, personaSearchLinks, type Contact } from "@tell/people";
 import { hasHiring, displayScore, sendWindow, sendWindowText, type SendWindow } from "@tell/intel";
 
@@ -169,13 +169,6 @@ export function gapLine(s: Lead["score"]): { missing: string; has: string } | nu
 
 /** "Score 68 = need 34 · fit 16 · timing 12 · buyer 6": what the number is made of. */
 export const scoreLine = (s: Lead["score"]) => {
-  const j = s.judged;
-  if (j) {
-    // judged mode: the ratings behind the number, the reply rate learned from your labels, exploration
-    const r = j.rubric;
-    const learned = j.learnedRate == null ? "learned: not enough labels yet" : `learned reply rate ${Math.round(j.learnedRate * 100)}%`;
-    return `Score ${displayScore(s)} = opportunity ${Math.round(s.parts.need + s.parts.timing)} (specific ${r.specific} · urgent ${r.urgent} · prize ${r.prize} · deliverable ${r.deliverable}, of 5) · ${learned} (${Math.round(s.parts.fit)}) · reach ${Math.round(s.parts.buyer)}${j.exploring ? " · exploring a new industry" : ""}`;
-  }
   return `Score ${displayScore(s)} = need ${Math.round(s.parts.need)} · fit ${Math.round(s.parts.fit)} · timing ${Math.round(s.parts.timing)} · buyer ${Math.round(s.parts.buyer)}`;
 };
 
@@ -265,24 +258,16 @@ function leadText(l: Lead, i: number, contacts?: Contacts, personas: Pack["icp"]
   ].filter(Boolean).join("\n");
 }
 
-const SOURCE_NAME: Record<string, string> = { remoteok: "Remote OK", himalayas: "Himalayas", hn: "Hacker News", yc: "YC" };
-
-function gigHtml(g: DigestGig): string {
-  const meta = [g.company, g.employmentType, g.location].filter(Boolean).map((x) => esc(x!)).join(" · ");
-  const via = `via <a href="${safeHref(g.url)}" style="color:${C.muted}">${esc(SOURCE_NAME[g.source] ?? g.source)}</a>`;
-  return `<div style="margin:8px 0">${A(g.applyUrl ?? g.url, esc(g.title), `color:${C.ink};font-weight:600`)}<div style="font-size:12px;color:${C.muted}">${meta}${meta ? " · " : ""}${via}</div></div>`;
-}
-
 /** A past lead with a new fact (runFollowups' TouchBack, without the id). */
 export interface TouchBackLine { company: string; domain: string; person: string; daysSince: number; fact: string; url: string; drafted: boolean }
 
-export function renderDigest(r: ScoreRunResult, pack: Pack, health: DigestHealth, date: string, contacts?: Contacts, gigs: DigestGig[] = [], notes?: Notes, labels?: Map<string, { good: string; bad: string; enrich?: string }>, champions: ChampionMove[] = [], touchBacks: TouchBackLine[] = []): DigestEmail {
+export function renderDigest(r: ScoreRunResult, pack: Pack, health: DigestHealth, date: string, contacts?: Contacts, notes?: Notes, labels?: Map<string, { good: string; bad: string; enrich?: string }>, champions: ChampionMove[] = [], touchBacks: TouchBackLine[] = []): DigestEmail {
   const leads = r.ranking.leads, watch = r.ranking.watchlist, people = r.personLeads;
   const named = (l: Lead) => { const c = contacts?.get(l.account.id); const co = l.account.name ?? l.account.domain; return c ? `${firstName(c.person.name)} at ${co}` : co; };
   const subject = leads.length
     ? `${leads.length} ${contacts ? (leads.length === 1 ? "person to contact" : "people to contact") : `lead${leads.length === 1 ? "" : "s"}`} for ${date}: ${leads.slice(0, 3).map(named).join(", ")}`
     : `No new leads for ${date}`;
-  const subjectFull = gigs.length ? `${subject} + ${gigs.length} gig${gigs.length === 1 ? "" : "s"}` : subject;
+  const subjectFull = subject;
 
   // health: one quiet summary line; separate lines only for things that need attention
   const m = health.metrics ?? {};
@@ -339,7 +324,6 @@ export function renderDigest(r: ScoreRunResult, pack: Pack, health: DigestHealth
   ${championsHtml}
   ${touchHtml}
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0">${leads.map((l, i) => groupHeading(l, i) + leadHtml(l, i, contacts, pack.icp.personas, notes, labels?.get(l.account.id), windowFor(l, date, pack))).join("")}</table>
-  ${gigs.length ? section(`Freelance gigs (${gigs.length})`, gigs.map(gigHtml).join("")) : ""}
   ${watchHtml}${peopleHtml}
 </td></tr>
 <tr><td style="padding:24px;font-size:11px;line-height:1.6;color:${C.faint}">
@@ -356,7 +340,6 @@ export function renderDigest(r: ScoreRunResult, pack: Pack, health: DigestHealth
     touchBacks.length ? `TOUCH BACK: NEW SINCE YOU SAW THEM\n${touchBacks.map((t) => `- ${t.company}${t.person ? ` (${t.person})` : ""}, sent ${t.daysSince} days ago: ${t.fact.slice(0, 220)} ${t.url}${t.drafted ? " [follow-up draft in the Sheet]" : ""}`).join("\n")}\n` : "",
     champions.length ? `PAST CLIENTS WHO MOVED\n${champions.map((m) => `- ${m.name}: was at ${m.was}, now ${m.title} at ${m.company} (since ${month(m.since)})${m.url ? ` ${m.url}` : ""}`).join("\n")}\n` : "",
     ...leads.map((l, i) => (startsGroup(i) ? `${(l.group ?? "").toUpperCase()} (${groupCount(l.group)})\n` : "") + leadText(l, i, contacts, pack.icp.personas, notes, windowFor(l, date, pack)) + "\n"),
-    gigs.length ? `FREELANCE GIGS\n${gigs.map((g) => `- ${g.title}${g.company ? ` (${g.company})` : ""}: ${g.applyUrl ?? g.url} (via ${SOURCE_NAME[g.source] ?? g.source}: ${g.url})`).join("\n")}\n` : "",
     watch.length ? `WATCHLIST\n${watch.map((w) => `- ${w.account.name ?? w.account.domain} (${w.account.domain})`).join("\n")}\n` : "",
     people.length ? `PEOPLE ASKING, NO COMPANY YET\n${people.map((p) => `- ${p.platform}/${p.handle}: "${p.quote}" ${p.url}`).join("\n")}\n` : "",
     "HEALTH",

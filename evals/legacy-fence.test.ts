@@ -1,6 +1,6 @@
 /**
  * The legacy fence (PLAN-structure.md Phase 10). The company-as-lead digest (LEGACY_LEADS=on: digest, follow-ups,
- * same-day alerts, board discovery, the account watch, judged scoring, tuning, role gaps) lives in `legacy/` folders
+ * same-day alerts, board discovery, the account watch, tuning, role gaps) lives in `legacy/` folders
  * inside its packages: deliver/src/legacy, intel/src/legacy, pipeline/src/legacy, watchers/src/legacy. Live code (the
  * opportunity path, shared providers, the live scripts) must not use it, so the legacy side can be changed, frozen or
  * deleted without touching what sends leads today. Code both sides use stays outside `legacy/`.
@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 /** scripts that belong to the legacy digest (they may use legacy code) */
-const LEGACY_SCRIPTS = new Set(["digest", "score", "tick", "smoke-tick", "alerts", "followups", "gigs", "watch", "discover-boards", "check-boards", "jsearch",
+const LEGACY_SCRIPTS = new Set(["digest", "score", "tick", "smoke-tick", "alerts", "followups", "watch", "discover-boards", "check-boards", "jsearch",
   "tune", "network", "drafts", "backfill-contacts", "sheet-rebuild", "plays-report", "freelist", "check-resolve", "measure-ats", "measure-india"]);
 
 const walk = (dir: string, out: string[] = []): string[] => {

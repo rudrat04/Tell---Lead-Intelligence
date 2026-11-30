@@ -13,7 +13,7 @@ import { capOf } from "@tell/config";
  *   size:    headcount -> the pack's size band; under team_size.min or over the last band gets a band the pack doesn't
  *            have ("under 5", "201+"), so the critic's ICP check drops it
  *   segment: Haiku picks one of pack icp.segment_descriptions from the company's description
- *   description: the record's own description, cut to a sentence or two (`profileLine`), for the judge, drafts and Sheet
+ *   description: the record's own description, cut to a sentence or two (`profileLine`), for the play builder, drafts and Sheet
  * Checked once per CHECK_DAYS (people_searches, provider "exa", persona "company:facts": counts in the Exa usage guard),
  * capped per run.
  */

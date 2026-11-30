@@ -8,7 +8,6 @@ exports[`LLM steps > prompt versions (update with -u when you change a prompt on
   "bidders": "8f4ae4b7",
   "event_check": "1e6e2bda",
   "fit_check": "8b005fd6",
-  "judge": "0a98716a",
   "lead_explain": "3cbb130e",
   "opp_draft": "60b41a35",
   "play_builder": "9c768837",

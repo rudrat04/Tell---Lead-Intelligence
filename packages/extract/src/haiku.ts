@@ -120,7 +120,7 @@ export const writerEffort = (v = process.env.ANALYST_EFFORT): WriterEffort => (v
 export const WEB_SEARCH_USD = 0.01;
 
 /**
- * Sonnet for judgement work (the opportunity judge, the market research): adaptive thinking at the effort given
+ * Sonnet for judgement work (the market research): adaptive thinking at the effort given
  * (Sonnet 5.5 defaults to high, so it is always set), optional structured output (`schema`), optional server-side web
  * search / fetch (research reads the company's own site and news), prompt caching on the system prompt, server-side
  * refusal fallback, a spend cap for this client's lifetime (web searches counted at WEB_SEARCH_USD). A web turn the

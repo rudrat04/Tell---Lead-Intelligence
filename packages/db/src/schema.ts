@@ -37,7 +37,7 @@ export const accounts = pgTable("accounts", {
   segment: text("segment"), // saas | agency
   sizeBand: text("size_band"),
   region: text("region"),
-  /** what the company does, one or two sentences from its own company record (Exa), so plays, the judge and drafts
+  /** what the company does, one or two sentences from its own company record (Exa), so plays and drafts
    *  know who they're talking to; a fact, not stored page text */
   description: text("description"),
   /** who buys from this company and which signals show those buyers need it (Haiku, from the description):

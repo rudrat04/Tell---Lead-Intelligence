@@ -178,9 +178,6 @@ export const SOURCES: SourceDef[] = [
     terms: ["certspotter"], regions: ANY, run: { command: "pnpm watch", workflow: "boards", legacyGated: ["pnpm watch"] },
     caps: ["CERTSPOTTER_PER_RUN", "PAGESPEED_PER_RUN"],
     writes: "signals (watch states)", files: ["packages/watchers/src/legacy/infra.ts", "packages/watchers/src/legacy/pagespeed.ts", "packages/watchers/src/site.ts", "packages/pipeline/src/legacy/infra-watch.ts"] },
-  { id: "gigs", label: "Freelance gigs (Remote OK, Himalayas, HN)", kind: "job_board", status: "paused", since: "2026-11-12", note: "off for the operator since 22 Nov 2026", serves: ["legacy"],
-    terms: [], regions: ANY, pack: "gigs.enabled", run: { command: "pnpm gigs" },
-    caps: [], writes: "gigs", files: ["packages/watchers/src/gigs.ts"] },
 
   // ------------------------------------------------------------------ providers other stages call
   { id: "resolvers", label: "Company resolution: Brandfetch, Wikidata, Diffbot, Maps", kind: "provider", status: "active", since: "2026-11-21", serves: ["shared"],

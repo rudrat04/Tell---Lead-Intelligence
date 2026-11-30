@@ -12,7 +12,7 @@
 export const USAGE_KEYS = [
   // LLM spend in USD
   "haiku", "haiku_event", "haiku_fit", "haiku_explain", "haiku_owners", "haiku_precedent", "haiku_award", "haiku_tender_mail",
-  "haiku_alert_mail", "haiku_kspcb", "haiku_judge", "haiku_research", "haiku_writer", "sonnet",
+  "haiku_alert_mail", "haiku_kspcb", "haiku_research", "haiku_writer", "sonnet",
   // search calls
   "serper", "serper_opps", "serper_news", "serper_news_events", "serper_market", "serper_brief", "serper_poc", "serper_people",
   "serper_places", "serper_places_phone", "serper_email", "serper_notice", "serper_second_report", "serper_precedent",
@@ -56,7 +56,6 @@ export const CAPS = {
   TENDER_MAIL_DAILY_CAP_USD: usd(0.03, "haiku_tender_mail"),
   ALERT_MAIL_DAILY_CAP_USD: usd(0.03, "haiku_alert_mail"),
   KSPCB_DAILY_CAP_USD: usd(0.05, "haiku_kspcb"),
-  JUDGE_DAILY_CAP_USD: usd(0.05, "haiku_judge"),
   RESEARCH_DAILY_CAP_USD: usd(0.03, "haiku_research"),
   WRITER_DAILY_CAP_USD: usd(0.08, "sonnet"),
   HAIKU_WRITER_DAILY_CAP_USD: usd(0.03, "haiku_writer"),

@@ -1,6 +1,6 @@
 import { leadCap, type Pack, capOf } from "@tell/config";
 import {
-  runScoring, istDay, buildMissingPlays, judgeAccounts, nicheStats, contactsFor, attachEmails, upgradeEmails, keepSureEmails, domainContacts, fillCompanyFacts, analyzeLeads, rerankByReach, preferredPersonas, gigsForDigest, markGigsDelivered, regionInScopeSql,
+  runScoring, istDay, buildMissingPlays, nicheStats, contactsFor, attachEmails, upgradeEmails, keepSureEmails, domainContacts, fillCompanyFacts, analyzeLeads, rerankByReach, preferredPersonas, regionInScopeSql,
   loadNetwork, attachWarmPaths, championsForDigest, markChampionsShown, checkRoleGaps, type ScoreRunResult, type ChampionMove,
 } from "@tell/pipeline";
 import { getDb, runs, deliveries, jobBoards, usageDaily, accounts, eq, and, sql } from "@tell/db";
@@ -76,10 +76,7 @@ export async function runDigest(opts: { pack: Pack; sender: Sender | null; dryRu
   if (opts.test && (!to || !from)) return { status: "skipped", reason: "delivery.digest.to / from not set in the pack", leads: 0, watchlist: 0, personLeads: 0 };
   const max = leadCap(pack); // Infinity when max_leads is 0: every lead over min_score
   // score a pool of pool_multiplier x the leads, find who to contact there, drop leads with nobody to contact, re-rank by reach
-  // judged mode: once the judge has worked this run, only judged accounts compete (requireJudged); if it couldn't run
-  // at all (no credit, outage), every account keeps its legacy score so the digest never goes out empty
-  let requireJudged = false;
-  const scoreRun = (write: boolean) => runScoring({ pack, write, maxLeads: max * pack.delivery.digest.pool_multiplier, poolScale: pack.delivery.digest.pool_multiplier, requireJudged });
+  const scoreRun = (write: boolean) => runScoring({ pack, write, maxLeads: max * pack.delivery.digest.pool_multiplier, poolScale: pack.delivery.digest.pool_multiplier });
   // first pass without writes (scores are written once, by the final pass)
   let score = await scoreRun(false);
   // company size + segment for pool accounts no source gave them for (Exa company index); re-score when any changed,
@@ -105,17 +102,7 @@ export async function runDigest(opts: { pack: Pack; sender: Sender | null; dryRu
   } catch { gapNote = "need check failed"; }
   // no pack play fits: build one from the evidence (plays.build); a qualifying play makes the lead, "no need" drops it
   let playNote = "";
-  if (pack.signals.score.mode === "judged") {
-    // one path: the judge rates every gate-passing account and writes its play (the builder doesn't run)
-    try {
-      const j = await judgeAccounts(score.judgeCandidates, pack);
-      playNote = j.skipped ? `judged: ${j.skipped}` : `judged ${j.judged}: ${j.qualified} opportunities, ${j.rejected} no${j.failed ? `, ${j.failed} failed` : ""}${score.learnedLabels != null ? `; learned from ${score.learnedLabels} labelled leads` : ""}`;
-      // the judge works today (it answered, or there was nothing new to judge): judged accounts only
-      requireJudged = j.judged > 0 || (!j.failed && j.skipped === "nothing to judge");
-      if (!requireJudged) playNote += " (legacy scores used)";
-      if (j.judged || requireJudged) score = await scoreRun(false);
-    } catch { playNote = "judge failed (legacy scores used)"; }
-  } else if (pack.plays.build?.enabled) {
+  if (pack.plays.build?.enabled) {
     try {
       const b = await buildMissingPlays(score.playCandidates, pack);
       playNote = b.skipped ? `plays built: ${b.skipped}` : `plays built ${b.built}: ${b.qualified} qualified, ${b.rejected} no need${b.failed ? `, ${b.failed} failed` : ""}`;
@@ -178,7 +165,6 @@ export async function runDigest(opts: { pack: Pack; sender: Sender | null; dryRu
     touched = f.touched;
     enrich.push(`touch back ${f.touched.length} (${f.written} drafted)${f.skipped ? ` (${f.skipped})` : ""}`);
   } catch { enrich.push("touch back failed"); }
-  const gigList = await gigsForDigest(pack);
   const h = await health(pack, opts.haikuCapUsd ?? capOf("HAIKU_DAILY_CAP_USD"));
   h.indiaInLeads = score.ranking.leads.filter((l) => l.account.region === "India").length;
   // one-tap labels only on the real send (test and dry runs record no deliveries for the links to point at)
@@ -186,11 +172,11 @@ export async function runDigest(opts: { pack: Pack; sender: Sender | null; dryRu
   const labelUrl = process.env.TELL_LABEL_URL, labelSecret = process.env.LABEL_SECRET;
   const taps = !opts.dryRun && !opts.test && labelUrl && labelSecret
     ? new Map([...ids].map(([a, d]) => [a, { ...labelLinks(labelUrl, labelSecret, d), enrich: enrichLink(labelUrl, labelSecret, d) }])) : undefined;
-  const email = renderDigest(score, pack, h, day, contacts, gigList, notes, taps, champions, touched);
+  const email = renderDigest(score, pack, h, day, contacts, notes, taps, champions, touched);
   const counts = { enrich: enrich.join("; "), leads: score.ranking.leads.length, watchlist: score.ranking.watchlist.length, personLeads: score.personLeads.length };
   if (opts.dryRun) return { status: "dry-run", email, score, ...counts };
   const deliveryRows = (at: Date) => score.ranking.leads.map((l) => ({
-    id: ids.get(l.account.id)!, accountId: l.account.id, deliveredAt: at, kind: l.score.judged?.exploring ? "exploration" : l.score.lane === "fast" ? "fast" : "normal", configVersion: score.configVersion,
+    id: ids.get(l.account.id)!, accountId: l.account.id, deliveredAt: at, kind: l.score.lane === "fast" ? "fast" : "normal", configVersion: score.configVersion,
     sheetRow: leadSheetRow(l, contacts.get(l.account.id), day, notes?.get(l.account.id), pack.delivery.email.signature, pack.copy, pack.icp.calendar, taps?.get(l.account.id)?.enrich),
   }));
   if (opts.sheetOnly) {
@@ -238,14 +224,12 @@ export async function runDigest(opts: { pack: Pack; sender: Sender | null; dryRu
   ];
   if (score.ranking.leads.length) batch.push(db.insert(deliveries).values(deliveryRows(now)));
   await db.batch(batch as unknown as Parameters<typeof db.batch>[0]);
-  await markGigsDelivered(gigList.map((g) => g.id), now);
   await markChampionsShown(champions.map((c) => c.name), now);
 
   // Sheet: append after the email is out; a Sheet problem never fails the digest (rows are retried next run)
   let sheet = "no sheet configured";
   if (pack.delivery.sheet.spreadsheet_id) {
     try {
-      // (gigs no longer go to the Sheet: the Gigs tab was removed on Nov 22 2026)
       const n = await appendPendingLeads(pack);
       sheet = `appended ${n} lead${n === 1 ? "" : "s"}`;
     } catch (e) {

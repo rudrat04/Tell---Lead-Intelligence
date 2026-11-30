@@ -55,7 +55,7 @@ export function formatSources(pack: unknown, used: Record<string, CapUse>, opts:
       for (const f of flags) lines.push(`          ⚠ ${f}`);
     }
   }
-  // caps no source owns (drafts, judge, research, free-tier limits): listed so every cap shows somewhere
+  // caps no source owns (drafts, research, free-tier limits): listed so every cap shows somewhere
   const owned = new Set(list.flatMap((s) => s.caps));
   const other = (Object.keys(CAPS) as CapName[]).filter((n) => !owned.has(n));
   if (other.length && !opts.sources) {

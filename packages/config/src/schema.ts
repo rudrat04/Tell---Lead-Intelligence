@@ -86,7 +86,7 @@ export const IndustrySchema = z.object({
   buyers: z.array(z.string()).default([]),
   /** what you offer this industry: the play builder's offer for leads in it */
   offer: z.string().optional(),
-  /** what opportunities here often look like: context for the judge / builder, never a filter */
+  /** what opportunities here often look like: context for the play builder, never a filter */
   hint: z.string().optional(),
   /** older name for `hint` */
   opportunity: z.string().optional(),
@@ -100,24 +100,6 @@ export const IndustrySchema = z.object({
    *  a generic drug maker). Unset = every type counts. Negative signals always count. */
   signals: z.array(z.string()).optional(),
 });
-
-/** One thing you can actually deliver (capabilities.yaml). The judge composes each lead's offer from these: a free
- *  first step (often a list public data can build) and the paid work after it. */
-export const CapabilitySchema = z.object({
-  id: z.string().regex(/^[a-z0-9_]+$/),
-  name: z.string(),
-  /** what the person receives, in plain words */
-  deliver: z.string().min(10),
-  /** given away as the first step */
-  free: z.boolean().default(false),
-  /** the pnpm freelist generator that builds it, when it's a list */
-  list: z.enum(["federal_buyers", "anda_holders", "hospitals", "permits", "recompetes"]).optional(),
-  /** when it fits (a hint for the judge) */
-  good_for: z.string().default(""),
-  /** only offered to companies in these industries (segment names); empty = any industry */
-  industries: z.array(z.string()).default([]),
-});
-export const CapabilitiesSchema = z.object({ capabilities: z.array(CapabilitySchema).default([]) });
 
 /**
  * Intelligence modules (modules.yaml): what a prospect's business would want watched in ITS market, reused across
@@ -248,25 +230,12 @@ export const SignalsSchema = z.object({
    *           contacts are looked up
    */
   score: z.object({
-    /** legacy: need from per-signal likelihood ratios, fit from icp.soft_fit. judged: an opportunity judgement per lead
-     *  (specific + prize + deliverable -> need, urgent -> timing), fit = reply rate learned from your labels; accounts
-     *  not judged yet keep their legacy score */
-    mode: z.enum(["legacy", "judged"]).default("legacy"),
     need: z.number().min(0).default(50),
     fit: z.number().min(0).default(20),
     timing: z.number().min(0).default(15),
     buyer: z.number().min(0).default(15),
     full_need_lift: z.number().gt(1).default(25),
-    /** judged mode: accounts judged per digest (Haiku, cached per evidence + prompt version), the share of each list kept
-     *  for under-tested industries / plays (exploration), the labelled leads a bucket needs before its rate counts, and
-     *  how hard rates shrink toward the average (pseudo-count) */
-    judge: z.object({
-      per_run: z.number().int().min(1).max(300).default(60),
-      explore_share: z.number().min(0).max(0.5).default(0.2),
-      min_bucket: z.number().int().min(1).default(5),
-      shrink: z.number().min(0).default(10),
-    }).default({ per_run: 60, explore_share: 0.2, min_bucket: 5, shrink: 10 }),
-  }).default({ mode: "legacy", need: 50, fit: 20, timing: 15, buyer: 15, full_need_lift: 25, judge: { per_run: 60, explore_share: 0.2, min_bucket: 5, shrink: 10 } }),
+  }).default({ need: 50, fit: 20, timing: 15, buyer: 15, full_need_lift: 25 }),
   signals: z.record(z.string(), z.object({
     class: z.enum(["explicit", "implicit", "trigger", "pain", "negative"]),
     lr: z.number().gt(0),
@@ -297,14 +266,6 @@ export const SignalsSchema = z.object({
      *  (need `triggers_needed` independent fresh signals). 1 = every listed class qualifies alone. */
     alone_min_strength: z.number().int().min(1).max(5).default(1),
   }).default({ alone: ["explicit", "implicit"], triggers_needed: 2, corroborate: ["trigger", "pain"], fresh_days: 30, alone_min_strength: 1 }),
-  /** Gate 2: similarity of new posts to good/bad examples (seeds here + your labelled posts). Shadow = log only. */
-  gate2: z.object({
-    mode: z.enum(["shadow", "enforce"]).default("shadow"),
-    min_exemplars: z.number().int().min(1).default(20),
-    drop_margin: z.number().min(0).max(1).default(0.15),
-    drop_min_similarity: z.number().min(0).max(1).default(0.35),
-    seeds: z.object({ pos: z.array(z.string()).default([]), neg: z.array(z.string()).default([]) }).default({ pos: [], neg: [] }),
-  }).default({ mode: "shadow", min_exemplars: 20, drop_margin: 0.15, drop_min_similarity: 0.35, seeds: { pos: [], neg: [] } }),
 });
 
 export const PlaysSchema = z.object({
@@ -698,28 +659,6 @@ export const ToolsSchema = z.object({
     /** what it means for them, in a few words ("collects no data since then") */
     note: z.string().min(5),
   })).default([]),
-});
-
-/** Freelance / contract gigs that match the offer (a separate digest section; not account intent). */
-export const GigsSchema = z.object({
-  enabled: z.boolean().default(false),
-  /** title or tags must match one of these (the work you sell) */
-  match_any: z.array(pattern).default([]),
-  /** titles that look similar but aren't your work */
-  exclude: z.array(pattern).default([]),
-  /** contract-ness: employment type, title or tags must match one of these */
-  contract_any: z.array(pattern).default(["(?i)\\b(contract(or)?|freelance|part[- ]time|temporary|fractional|consultant|project[- ]based)\\b"]),
-  /** location text that is open to you (empty/"worldwide" always passes) */
-  locations_allowed: z.array(pattern).default(["(?i)\\b(worldwide|anywhere|global)\\b"]),
-  max_age_days: z.number().int().min(1).default(14),
-  max_in_digest: z.number().int().min(0).default(8),
-  sources: z.object({
-    remoteok: z.boolean().default(true),
-    himalayas: z.boolean().default(true),
-    yc: z.boolean().default(true),
-    /** contract/freelance posts in HN "Who is hiring" */
-    hn_hiring_thread: z.boolean().default(true),
-  }).default({ remoteok: true, himalayas: true, yc: true, hn_hiring_thread: true }),
 });
 
 export const DeliverySchema = z.object({
@@ -1189,8 +1128,6 @@ export const PackSchema = z.object({
   tools: ToolsSchema.default({ sprawl_min: 4, sprawl_exclude_categories: [], overlap_categories: [], outbound_categories: ["outbound"], analytics_categories: ["analytics"], tools: {}, sunsets: [] }),
   copy: CopySchema.default(COPY_DEFAULT),
   critic: CriticSchema.default({ vendor_patterns: [], solved_tools: [], solved_types: ["core_role_filled"], solved_max_age_days: 60, enterprise: { url_patterns: [], title_patterns: [] } }),
-  gigs: GigsSchema.default({ enabled: false, match_any: [], exclude: [], contract_any: [], locations_allowed: [], max_age_days: 14, max_in_digest: 8, sources: { remoteok: true, himalayas: true, yc: true, hn_hiring_thread: true } }),
-  capabilities: CapabilitiesSchema.default({ capabilities: [] }),
   modules: ModulesSchema.default({ modules: [] }),
   opportunities: OpportunitiesSchema.default({ enabled: false, window_days: 60, max_leads: 10, min_score: 0, pool_multiplier: 2, redeliver_after_days: 30, max_people_searches: 20, max_per_opportunity: 2, news_per_day: 10, search_per_day: 8, places_per_day: 10, min_stage: "early", exclude_entity_industries: [], exclude_supplier_industries: [],
     feeds: { alert_mail: { enabled: false, per_run: 20, max_age_days: 45 }, fda_letters: { enabled: false, per_run: 4, max_age_days: 90 }, import_alerts: { enabled: false, alerts: ["66-40", "66-79"], max_age_days: 120 }, kspcb: { enabled: false, per_run: 1, max_age_days: 120 }, tgpcb: { enabled: false, per_run: 40, first_run: 25, cfo: true }, plant_consents: { targets: [] }, consent_renewals: { enabled: false, max_age_days: 180, targets: [] }, cppp: { enabled: false, pages: 5 } },
@@ -1233,9 +1170,7 @@ export const PackSchema = z.object({
       if ((c.whose === "channel" || c.whose === "market") && !c.industries.length) ctx.addIssue({ code: "custom", path: ["modules", i, "changes", j, "industries"], message: `a ${c.whose} change needs industries (where those companies are)` });
     });
   });
-  const capIds = p.capabilities.capabilities.map((c) => c.id);
-  if (new Set(capIds).size !== capIds.length) ctx.addIssue({ code: "custom", path: ["capabilities"], message: "capability ids must be unique" });
-  // industries wired end to end: a play or capability names real industries, an industry counts real signal types, and
+  // industries wired end to end: a play names real industries, an industry counts real signal types, and
   // a play scoped to an industry can fire on the signals that industry counts (or it is dead config)
   const inds = p.icp.industries;
   for (const [seg, ind] of Object.entries(inds)) for (const t of ind.signals ?? []) {
@@ -1251,10 +1186,6 @@ export const PackSchema = z.object({
     if (missing.length) ctx.addIssue({ code: "custom", path: ["plays", "plays", name, "requires"], message: `can never fire for "${seg}": it requires ${missing.join(", ")}, which "${seg}" doesn't count (industries.yaml ${seg}.signals)` });
     if (play.requires_any.length && !play.requires_any.some((t) => counted.includes(t))) ctx.addIssue({ code: "custom", path: ["plays", "plays", name, "requires_any"], message: `can never fire for "${seg}": none of ${play.requires_any.join(", ")} counts there` });
   }
-  p.capabilities.capabilities.forEach((c, i) => c.industries.forEach((seg) => {
-    if (!inds[seg]) ctx.addIssue({ code: "custom", path: ["capabilities", i, "industries"], message: `unknown industry "${seg}"` });
-  }));
-  if (p.signals.score.mode === "judged" && !p.capabilities.capabilities.some((c) => c.free)) ctx.addIssue({ code: "custom", path: ["capabilities"], message: "judged scoring needs capabilities.yaml with at least one free capability (the first step an offer gives)" });
   for (const t of CODE_SIGNAL_TYPES) {
     if (!p.signals.signals[t]) ctx.addIssue({ code: "custom", path: ["signals", "signals", t], message: `signal type "${t}" is emitted by the code and must be defined` });
   }
@@ -1371,4 +1302,4 @@ export function leadCap(pack: Pick<Pack, "delivery">): number {
   if (g.length) return g.reduce((n, x) => n + x.max_leads, 0);
   return pack.delivery.digest.max_leads === 0 ? Infinity : pack.delivery.digest.max_leads;
 }
-export const PACK_FILES = ["pack", "icp", "industries", "capabilities", "modules", "buyers", "signals", "plays", "roles", "extractor", "sources", "domains", "delivery", "gigs", "tools", "critic", "copy", "opportunities", "rosters", "collectors", "feeds"] as const;
+export const PACK_FILES = ["pack", "icp", "industries", "modules", "buyers", "signals", "plays", "roles", "extractor", "sources", "domains", "delivery", "tools", "critic", "copy", "opportunities", "rosters", "collectors", "feeds"] as const;

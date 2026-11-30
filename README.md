@@ -10,7 +10,7 @@ Stack: TypeScript, pnpm, Neon (Postgres), Cloudflare R2 + a Cloudflare Worker sc
 | Job | Schedule | What it does |
 |---|---|---|
 | `tick.yml` | every 30 min | HN + web search (public LinkedIn/X posts asking for help) -> keyword gate -> Haiku extractor with verbatim-quote check -> skeptical verifier -> entity resolution -> signals or person leads |
-| `daily.yml` | 07:30 IST | migrate -> pack check -> JSearch -> job-board diff (new, long-open, reposted, filled roles; recruiter boards dropped) -> gigs -> Sheet label sync -> bounces -> score, contacts, emails, analyst -> digest + Sheet -> upkeep |
+| `daily.yml` | 07:30 IST | migrate -> pack check -> JSearch -> job-board diff (new, long-open, reposted, filled roles; recruiter boards dropped) -> Sheet label sync -> bounces -> score, contacts, emails, analyst -> digest + Sheet -> upkeep |
 | `boards.yml` | Sundays | discovery (YC, Keka/Freshteam via Common Crawl, Workable, VC portfolios) through your ICP filters; account watch (site CTAs, pricing, GTM tools, DNS, certificates, lookalike domains) |
 
 Jobs are triggered by a Cloudflare Worker (GitHub's own cron was unreliable).
@@ -26,7 +26,7 @@ A pack is a folder of YAML files, validated at startup:
 |---|---|
 | `pack.yaml` | name, your offer, crawler identity (bot name + contact URL), timezone |
 | `icp.yaml` | hard filters (size, industry, region, exclusions), soft-fit weights, reach weights, contact personas |
-| `signals.yaml` | signal types, likelihood ratios, half-lives, strengths, keyword gate, eligibility, Gate 2 seeds |
+| `signals.yaml` | signal types, likelihood ratios, half-lives, strengths, keyword gate, eligibility |
 | `plays.yaml` | signal combinations that explain "why now", with the angle and who to contact |
 | `roles.yaml` | job-title patterns: **core** (the role you replace or bridge), **adjacent** (the need is forming), exclusions, job-ad pain phrases |
 | `tools.yaml` | GTM tools detected on sites and in DNS, and which categories count as overlap |
@@ -34,7 +34,6 @@ A pack is a folder of YAML files, validated at startup:
 | `sources.yaml` | which sources run and their queries and budgets |
 | `domains.yaml` | domains that are never a lead's company (vendors, ATS hosts, free mail) |
 | `critic.yaml` | vendor and already-solved rules applied before the ranking cut |
-| `gigs.yaml` | freelance/contract gig rules |
 | `copy.yaml` | the email copy brief: voice, how to mention what you noticed, offer ideas, closing styles, phrases never to use, examples |
 | `delivery.yaml` | digest recipient, Sheet, email signature and length |
 
@@ -53,7 +52,7 @@ Then set the repository variable `TELL_PACK_R2_PREFIX=packs/main`. Without it, j
 | `pnpm pack:check [dir\|--r2]` / `pnpm pack:push <dir> <prefix>` | validate a pack / upload it to private R2 |
 | `pnpm tick` / `pnpm smoke [n]` | run the 30-minute tick (smoke = capped at n items) |
 | `pnpm boards:discover` / `pnpm boards:check` / `pnpm watch` | weekly discovery / daily board diff / weekly account watch |
-| `pnpm jsearch` / `pnpm gigs` | daily JSearch listings / freelance gigs |
+| `pnpm jsearch` | daily JSearch listings |
 | `pnpm score --dry --show` | score and rank without writing (local only: prints leads) |
 | `pnpm digest --dry` / `--test` | render the digest to `digest-preview.html` / send a `[TEST]` copy that records nothing |
 | `pnpm sheet:setup <pack>` / `pnpm sheet:sync` | create the leads Sheet / sync rows and labels |

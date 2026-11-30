@@ -342,12 +342,7 @@ export async function analyzeLead(llm: LlmClient, pack: Pack, input: AnalystInpu
   const voice = c.voices[seg] ?? c.voices.default;
   const shape = c.shapes.length ? c.shapes[Math.floor(h / 7) % c.shapes.length] : undefined;
   // the closing line says what you do a different way per play (and varies within a play by the lead's domain)
-  // a judged play is named by its strongest signal ("judged:sme_ipo_filed"): use the pack play for that signal here
-  const rawId = input.plays[0]?.id ?? "";
-  const judgedType = rawId.startsWith("judged:") ? rawId.slice(7) : null;
-  const playId = judgedType
-    ? Object.entries(pack.plays.plays).find(([, p]) => p.requires.includes(judgedType) && (!p.industries.length || p.industries.includes(seg0)))?.[0] ?? rawId
-    : rawId;
+  const playId = input.plays[0]?.id ?? "";
   const ph = [...playId].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 11);
   const pitch = c.pitch.by_play[playId] ?? (c.pitch.variants.length ? c.pitch.variants[(ph + h) % c.pitch.variants.length] : c.pitch.idea || undefined);
   const user = analystUserPrompt({ ...input, ...(voice ? { voice } : {}), ...(shape ? { shape } : {}), ...(pitch ? { pitch } : {}), ...(plain.length ? { plain } : {}), ...(c.offers.length || cta ? { brief: { offers, cta } } : {}) });

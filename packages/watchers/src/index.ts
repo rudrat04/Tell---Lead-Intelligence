@@ -8,7 +8,6 @@ export * from "./policy.js";
 export * from "./robots.js";
 export * from "./board-links.js";
 export * from "./yc.js";
-export * from "./gigs.js";
 export * from "./site.js";
 export * from "./people-search.js";
 export * from "./legacy/commoncrawl.js";

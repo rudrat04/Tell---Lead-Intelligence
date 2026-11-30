@@ -5,7 +5,6 @@ import type { Contact } from "@tell/people";
 import type { RankInput } from "@tell/intel";
 import { getDb, analyses, and, inArray } from "@tell/db";
 import { neonUsage, type UsageStore } from "./usage.js";
-import { proofSample } from "./sample-list.js";
 import { researchFor, marketPlay, playEvidence, briefText, type MarketPlay } from "./buyer-signals.js";
 import type { LookupMemo } from "./market-lookups.js";
 import type { ScoredAccount } from "./score.js";
@@ -140,23 +139,13 @@ export async function analyzeLeads(
   }
   try {
     for (const p of todo) {
-      // proof: a small real sample from the public list the play's free step names (2-3 rows + the true total)
-      const free = p.l.score.plays.find((x) => x.free)?.free;
-      const kind = free ? pack.capabilities.capabilities.find((c) => c.id === free)?.list : undefined;
-      let proved = false;
-      if (kind) {
-        try {
-          const sample = await proofSample(pack, kind, p.input.evidence.map((e) => e.quote));
-          if (sample) { p.input.evidence.push({ type: "public_record_sample", ageDays: 0, current: true, quote: sample.quote, url: sample.url }); proved = true; }
-        } catch { /* the email goes without a sample */ }
-      }
       // every industry: the changes in their market with live examples (the play), and the brief the email offers
       const mp = plays.get(p.l.account.id);
       if (mp) {
         p.input.evidence.push(...playEvidence(mp));
         p.input.plays = [{ id: `market:${mp.module}`, title: mp.moduleTitle, angle: `Their business: ${mp.research.sells}, sold to ${mp.research.who}. The changes in their market: ${mp.changes.map((c) => `${c.title} (${c.why})`).join("; ")}.`,
           offer: `a short written brief on ${mp.changes.length} changes in their market, with the companies behind each (it is ready to send); then ${mp.offer}` }, ...p.input.plays];
-      } else if (!proved) { /* no play and no list: the email stands on the lead's own signals */ }
+      } // (no play: the email stands on the lead's own signals)
       let a: Analysis | null = null;
       // TELL_DEBUG_DRAFTS=1 (local only: it prints lead details) shows why drafts were rejected
       const debug = process.env.TELL_DEBUG_DRAFTS && !process.env.CI ? (r: string) => console.error(`[draft rejected] ${p.input.company}: ${r}`) : undefined;

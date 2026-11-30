@@ -33,11 +33,9 @@ export function chunks(text: string, max = 4000): string[] {
   return out;
 }
 
-/** The score in one short line: the judge's ratings in judged mode, else the number (pure; exported for tests). */
+/** The score in one short line (pure; exported for tests). */
 export function tgScore(s: Lead["score"]): string {
-  const j = s.judged;
-  const n = Math.round(Math.max(0, Math.min(1, s.priority)) * 100);
-  return j ? `Score ${n} · specific ${j.rubric.specific}/5 · urgent ${j.rubric.urgent}/5 · prize ${j.rubric.prize}/5 · deliverable ${j.rubric.deliverable}/5` : `Score ${n}`;
+  return `Score ${Math.round(Math.max(0, Math.min(1, s.priority)) * 100)}`;
 }
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ");
 

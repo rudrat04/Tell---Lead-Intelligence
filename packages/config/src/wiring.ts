@@ -52,11 +52,6 @@ export function industriesIgnoring(pack: Pick<Pack, "icp">, types: string[]): st
   return Object.entries(pack.icp.industries).filter(([, i]) => i.signals && !types.some((t) => i.signals!.includes(t))).map(([s]) => s);
 }
 
-/** Capabilities that may be offered to a company in this industry (unscoped ones go to every industry). */
-export function capabilitiesFor(pack: Pick<Pack, "capabilities">, segment: string | null | undefined) {
-  return pack.capabilities.capabilities.filter((c) => !c.industries.length || (!!segment && c.industries.includes(segment)));
-}
-
 export interface IndustryWiring {
   segment: string;
   label: string;
@@ -73,8 +68,6 @@ export interface IndustryWiring {
   imported: string[];
   /** plays that can fire here: scoped to this industry, or unscoped with signals it counts */
   plays: { id: string; scoped: boolean; requires: string[]; offer: string | null; list: string | null }[];
-  free: string[];
-  paid: string[];
   digestList: string | null;
   warnings: string[];
 }
@@ -120,16 +113,10 @@ export function industryMap(pack: Pack): IndustryWiring[] {
       const rosters = Object.values(pack.opportunities.rosters).filter((r) => "segment" in r && r.segment === seg);
       if (!rosters.length) warnings.push("counts no signals and no opportunities roster lists it: nothing ever makes it a lead");
       out.push({ segment: seg, label: ind.label, regions: ind.regions ?? pack.icp.hard_filters.regions_any, teamSize: ind.team_size ?? pack.icp.hard_filters.team_size, buyers: ind.buyers,
-        counts, feeds: feeding, general, imported, plays, free: [], paid: [], digestList: null, warnings });
+        counts, feeds: feeding, general, imported, plays, digestList: null, warnings });
       continue;
     }
-    const caps = capabilitiesFor(pack, seg);
-    const free = caps.filter((c) => c.free).map((c) => c.id), paid = caps.filter((c) => !c.free).map((c) => c.id);
-    const judged = pack.signals.score.mode === "judged";
-    if (!plays.length && !(judged && free.length)) warnings.push("no play can fire and nothing to offer: its leads have nothing to say");
-    if (judged && !free.length) warnings.push("no free first step can be offered (capabilities.yaml), so the judge can never qualify a lead");
-    const loneLists = pack.capabilities.capabilities.filter((c) => c.free && c.list && !c.industries.length).map((c) => c.id);
-    if (judged && loneLists.length) warnings.push(`list capabilities open to every industry: ${loneLists.join(", ")} (scope them with industries:)`);
+    if (!plays.length) warnings.push("no play can fire: its leads have nothing to say");
 
     if (pack.modules.modules.length && !pack.modules.modules.some((m) => m.industries.includes(seg))) warnings.push("no intelligence module (modules.yaml): its leads get no brief");
     const regions = ind.regions ?? pack.icp.hard_filters.regions_any;
@@ -138,10 +125,10 @@ export function industryMap(pack: Pack): IndustryWiring[] {
     const digestList = groups.length ? (listed[0] ?? null) : "digest";
     if (groups.length && !listed.length) warnings.push("in no digest list (delivery.digest.region_groups): its leads are never sent");
     const dupHint = ind.hint && inds.find(([s2, i2]) => s2 !== seg && i2.hint === ind.hint && i2.list !== ind.list);
-    if (dupHint) warnings.push(`same hint as "${dupHint[0]}", which sells a different list: the judge gets the wrong context`);
+    if (dupHint) warnings.push(`same hint as "${dupHint[0]}", which sells a different list: the play builder gets the wrong context`);
 
     out.push({ segment: seg, label: ind.label, regions, teamSize: ind.team_size ?? pack.icp.hard_filters.team_size, buyers: ind.buyers,
-      counts, feeds: feeding, general, imported, plays, free, paid, digestList, warnings });
+      counts, feeds: feeding, general, imported, plays, digestList, warnings });
   }
   return out;
 }
@@ -183,7 +170,6 @@ export function formatIndustryMap(pack: Pack): string {
     lines.push(`  fed by   ${[...[...bySource].map(([s, t]) => `${s} (${t.join(", ")})`), ...(w.general.length ? [`general sources (${w.general.join(", ")})`] : []), ...(w.imported.length ? [`your imports (${w.imported.join(", ")})`] : [])].join("; ") || (w.counts ? "nothing" : "any source")}`);
     lines.push(`  plays    ${w.plays.length ? "" : "none"}`);
     for (const p of w.plays) lines.push(`    ${p.scoped ? "•" : "○"} ${p.id}: ${p.requires.join(" + ")}${p.list ? `  → list ${p.list}` : ""}${p.offer ? `  → ${p.offer.slice(0, 90)}${p.offer.length > 90 ? "…" : ""}` : ""}`);
-    lines.push(`  offer    free: ${w.free.join(", ") || "none"}; paid: ${w.paid.join(", ") || "none"}`);
     for (const x of w.warnings) lines.push(`  ⚠ ${x}`);
   }
   lines.push(`\n• = play scoped to the industry, ○ = unscoped play that can fire here too`);

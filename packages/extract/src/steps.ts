@@ -4,7 +4,6 @@ import { postSystemPrompt } from "./post.js";
 import { verifierPrompt } from "./verifier.js";
 import { analystSystemPrompt } from "./analyst.js";
 import { playBuilderSystem } from "./play-builder.js";
-import { judgeSystem } from "./judge.js";
 import { researchPrompt } from "./buyers.js";
 import { oppDraftSystemPrompt } from "./opportunity-draft.js";
 import { fitSystemPrompt } from "./fit-check.js";
@@ -50,7 +49,6 @@ export const LLM_STEPS: LlmStep[] = [
   { id: "post_verify", does: "Gate 4: is the need genuine", model: "haiku", cap: "HAIKU_DAILY_CAP_USD", serves: "legacy", prompt: (p) => verifierPrompt(p.extractor.need_description) },
   { id: "analyst", does: "the opener, email draft and LinkedIn message for a digest lead", model: "sonnet", cap: "WRITER_DAILY_CAP_USD", serves: "legacy", prompt: (p) => analystSystemPrompt(p) },
   { id: "play_builder", does: "a play built from an account's evidence", model: "haiku", cap: "HAIKU_DAILY_CAP_USD", serves: "legacy", prompt: (p) => playBuilderSystem(p) },
-  { id: "judge", does: "judged scoring: specific, urgent, prize, deliverable", model: "haiku", cap: "JUDGE_DAILY_CAP_USD", serves: "legacy", prompt: (p) => judgeSystem(p) },
   { id: "research", does: "what a lead sells, who pays it, which intelligence module fits", model: "haiku", cap: "RESEARCH_DAILY_CAP_USD", serves: "legacy", prompt: (p) => researchPrompt(p, null) },
 ];
 
