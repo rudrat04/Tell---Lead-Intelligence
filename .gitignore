@@ -25,3 +25,6 @@ NEXT-BUILD.md
 
 briefs/*
 !briefs/example.yaml
+
+# structure plan (names private pack rosters)
+PLAN-structure.md
