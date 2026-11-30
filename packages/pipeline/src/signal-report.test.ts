@@ -24,4 +24,9 @@ describe("signals report", () => {
     expect(t).toMatch(/PITCH  Material handling: 6 signals, up to 4 buyers per roster, 10 companies found/);
     expect(t).toMatch(/SKIP  Fire safety: 0 signals[\s\S]*Fire contractors: 0 signals · 0 buyers · 0\/0 companies resolved \(roster not filled yet\)/);
   });
+  it("a paused roster says so, and says when its signals make it worth resuming", () => {
+    const t = formatSignalReport({ days: 30, checked: 3, industries: byIndustry([row({ paused: true }), row({ rosterId: "y", label: "Crane dealers", signals: 2, buyers: 2, verdict: "weak", paused: true })], { material_handling: "Material handling" }) });
+    expect(t).toMatch(/Crane makers: 0 signals · 0 buyers · 0\/0 companies resolved \(paused\)/);
+    expect(t).toMatch(/Crane dealers: 2 signals · 2 buyers · 0\/0 companies resolved \(paused: worth resuming\)/);
+  });
 });

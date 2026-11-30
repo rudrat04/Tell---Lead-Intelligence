@@ -428,6 +428,11 @@ export function oppInScope(op: OpportunityDef, pack: Pack): boolean {
   if ((op.kind === "news" || op.kind === "jobs") && !inScope(scope, [op.region])) return false;
   return !op.beneficiary_regions.length || inScope(scope, op.beneficiary_regions);
 }
+/** Is a roster paused in the pack (`paused: true`)? Its companies aren't searched or looked up and it gets no leads,
+ *  but events keep being collected and checked, so pnpm signals:report still counts what it would have had. */
+export const rosterPaused = (pack: Pack, id: string | undefined): boolean => !!(id && pack.opportunities.rosters[id]?.paused);
+/** An opportunity that matches and delivers today: in scope and its roster not paused (pure). */
+export const oppDelivers = (op: OpportunityDef, pack: Pack): boolean => oppInScope(op, pack) && !rosterPaused(pack, op.roster);
 
 // ------------------------------------------------------------------------------------------------ 2. events
 
@@ -692,11 +697,11 @@ export async function rankOpportunityLeads(pack: Pack, opts: { now?: Date; write
   const db = getDb(), now = opts.now ?? new Date(), cfg = pack.opportunities;
   const since = new Date(now.getTime() - cfg.window_days * DAY);
   // a match belongs to the opportunity that reads its event's opportunity with its roster (events_from shares events)
-  const oppOf = new Map(Object.entries(cfg.opportunities).filter(([, op]) => oppInScope(op, pack)).map(([id, op]) => [`${eventsOpp(id, op)}:${op.roster}`, id]));
+  const oppOf = new Map(Object.entries(cfg.opportunities).filter(([, op]) => oppDelivers(op, pack)).map(([id, op]) => [`${eventsOpp(id, op)}:${op.roster}`, id]));
   // a fact-checked event routed to another roster by its needs (matchOpportunity's cross matches): the first
   // news / signal opportunity of that roster owns the lead
   const byRoster = new Map<string, string>();
-  for (const [id, op] of Object.entries(cfg.opportunities)) if (op.kind !== "usaspending_expiring" && op.roster && oppInScope(op, pack) && !byRoster.has(op.roster)) byRoster.set(op.roster, id);
+  for (const [id, op] of Object.entries(cfg.opportunities)) if (op.kind !== "usaspending_expiring" && op.roster && oppDelivers(op, pack) && !byRoster.has(op.roster)) byRoster.set(op.roster, id);
   const rows0 = await db.select({
     eventId: marketEvents.id, opportunity: marketEvents.opportunity, quote: marketEvents.quote, url: marketEvents.url, amount: marketEvents.amount, eventDate: marketEvents.eventDate,
     facts: marketEvents.facts, entityName: marketEvents.entityName, firstSeenAt: marketEvents.firstSeenAt, lastSeenAt: marketEvents.lastSeenAt, accountId: opportunityMatches.accountId, roster: opportunityMatches.roster, fit: opportunityMatches.fit, reasons: opportunityMatches.reasons,
@@ -1061,7 +1066,7 @@ export async function collectOpportunities(pack00: Pack, opts: { now?: Date; fet
   const out: Pick<OppRunStats, "rosters" | "events" | "matches" | "trades" | "awards"> = { rosters: {}, events: {}, matches: 0 };
   const refresh = async (p: Pack, rosters: [string, Roster][]) => {
     for (const [id, r] of rosters) {
-      if (!inScope(scope, rosterRegions(r))) continue; // a paused region: no searches, no lookups
+      if (!inScope(scope, rosterRegions(r)) || r.paused) continue; // a paused region or roster: no searches, no lookups
       const f = await refreshRoster(id, r, { ...opts, pack: p }).catch(() => ({ refreshed: false, awards: 0, members: 0 }));
       // the day's SAM requests shared between rosters (the first one would otherwise take them all for weeks)
       const fedCount = Object.values(p.opportunities.rosters).filter((x) => x.kind === "usaspending_awardees").length || 1;
@@ -1102,6 +1107,6 @@ export async function collectOpportunities(pack00: Pack, opts: { now?: Date; fet
   if (!opts.only || opts.only === "roster" || opts.only === "events") await refresh(pack, trades.map((t) => [t.id, pack.opportunities.rosters[t.id]!] as [string, Roster]));
   if (!opts.only || opts.only === "roster") await refresh(pack0, Object.entries(cfg0.rosters));
   out.trades = { named, active: trades.length, checks: made };
-  if (!opts.only || opts.only === "match") for (const [id, op] of Object.entries(pack.opportunities.opportunities)) if (oppInScope(op, pack)) out.matches! += await matchOpportunity(id, op, pack, opts);
+  if (!opts.only || opts.only === "match") for (const [id, op] of Object.entries(pack.opportunities.opportunities)) if (oppDelivers(op, pack)) out.matches! += await matchOpportunity(id, op, pack, opts);
   return { ...out, pack };
 }

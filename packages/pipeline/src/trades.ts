@@ -114,7 +114,7 @@ export function withTrades(pack: Pack, trades: TradeRow[]): Pack {
     const segment = industries[t.industry] && !industries[t.industry]!.excluded ? t.industry : "auto";
     const label = `${cap(t.supplier)} (${t.region})`;
     rosters[t.id] = { kind: "company_search", label, segment, regions: [t.region], queries: [`${t.supplier} in ${t.region}`], places: [],
-      results_per_query: cfg.trades.results_per_query, refresh_days: cfg.trades.refresh_days, per_run: cfg.trades.per_run } as Roster;
+      results_per_query: cfg.trades.results_per_query, refresh_days: cfg.trades.refresh_days, per_run: cfg.trades.per_run, paused: false } as Roster;
     opportunities[t.id] = { kind: "signals", label, roster: t.id, buyers, angle: `The signal's company must buy what they sell (${t.what}): send them the signal and offer the system that finds these.`, follow: "", refresh_days: 7,
       max_age_days: cfg.trades.max_age_days, beneficiary_regions: [], keywords: [], verify: true, types: [], entity_segments: [], entity_regions: [], allow_entity_industries: [] } as OpportunityDef;
   }

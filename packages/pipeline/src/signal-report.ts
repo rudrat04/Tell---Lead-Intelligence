@@ -13,7 +13,7 @@ import { supplierBlocked } from "./trades.js";
  */
 
 export type Verdict = "pitch" | "weak" | "none";
-export interface RosterSignals { rosterId: string; label: string; industry: string; signals: number; buyers: number; members: number; resolved: number; verdict: Verdict }
+export interface RosterSignals { rosterId: string; label: string; industry: string; signals: number; buyers: number; members: number; resolved: number; verdict: Verdict; paused?: boolean }
 export interface IndustrySignals { industry: string; label: string; verdict: Verdict; signals: number; buyers: number; members: number; rosters: RosterSignals[] }
 
 /** The Playbook's rule (pure; exported for tests): 5+ signals from 3+ different buyers = pitch; any = weak; none = none. */
@@ -65,7 +65,7 @@ export async function signalReport(pack: Pack, opts: { days?: number; now?: Date
       if (g.ok) { signals++; buyers.add(entityKey(e.entity)); }
     }
     const m = counts.get(rid);
-    out.push({ rosterId: rid, label: r.label, industry: r.segment, signals, buyers: buyers.size, members: m?.n ?? 0, resolved: m?.resolved ?? 0, verdict: verdictFor(signals, buyers.size) });
+    out.push({ rosterId: rid, label: r.label, industry: r.segment, signals, buyers: buyers.size, members: m?.n ?? 0, resolved: m?.resolved ?? 0, verdict: verdictFor(signals, buyers.size), ...(r.paused ? { paused: true } : {}) });
   }
   const labels = Object.fromEntries(Object.entries(pack.icp.industries).map(([k, v]) => [k, v.label]));
   return { days, checked: [...events.values()].filter((e) => e.check.verdict === "ok").length, current, industries: byIndustry(out, labels) };
@@ -81,7 +81,7 @@ export function formatSignalReport(r: { days: number; checked: number; current?:
     ...(r.current != null && r.current < r.checked ? [`Only ${r.current} of them are checked against the current rosters yet: a new roster's 0 can still change.`] : [])];
   for (const i of r.industries) {
     lines.push("", `${WORD[i.verdict]}  ${i.label}: ${n(i.signals, "signal")}, up to ${n(i.buyers, "buyer")} per roster, ${n(i.members, "company", "companies")} found`);
-    for (const x of i.rosters) lines.push(`   ${WORD[x.verdict].padEnd(5)} ${x.label}: ${n(x.signals, "signal")} · ${n(x.buyers, "buyer")} · ${x.resolved}/${x.members} companies resolved${x.members === 0 ? " (roster not filled yet)" : ""}`);
+    for (const x of i.rosters) lines.push(`   ${WORD[x.verdict].padEnd(5)} ${x.label}: ${n(x.signals, "signal")} · ${n(x.buyers, "buyer")} · ${x.resolved}/${x.members} companies resolved${x.paused ? (x.verdict === "none" ? " (paused)" : " (paused: worth resuming)") : x.members === 0 ? " (roster not filled yet)" : ""}`);
   }
   return lines.join("\n");
 }

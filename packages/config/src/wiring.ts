@@ -166,7 +166,7 @@ export function formatIndustryMap(pack: Pack): string {
       for (const [rid, r] of Object.entries(cfg.rosters).filter(([, r]) => "segment" in r && r.segment === w.segment)) {
         const ops = Object.entries(cfg.opportunities).filter(([, o]) => o.roster === rid);
         const src = r.kind === "company_search" ? `${r.queries.length} searches${r.places.length ? ` + ${r.places.length} Maps` : ""}` : r.kind;
-        lines.push(`  roster   ${rid}: ${r.label} (${src})`);
+        lines.push(`  roster   ${rid}: ${r.label} (${src})${r.paused ? " PAUSED" : ""}`);
         for (const [oid, o] of ops) lines.push(`    → ${oid}${o.kind !== "usaspending_expiring" && o.events_from ? ` (events from ${o.events_from}, plus routed needs)` : ""}`);
       }
       for (const x of w.warnings) lines.push(`  ⚠ ${x}`);

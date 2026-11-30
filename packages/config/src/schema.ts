@@ -813,6 +813,9 @@ const UsaRosterSchema = z.object({
   refresh_days: z.number().int().min(1).default(30),
   /** company-name lookups per run (inside sources.niche.daily_budget for Exa; free resolvers first) */
   per_run: z.number().int().min(0).max(200).default(20),
+  /** paused: no company searches, no lookups and no leads, but the fact-check still names it as a supplier group, so
+   *  pnpm signals:report keeps counting its signals (resume when it reads WEAK or PITCH) */
+  paused: z.boolean().default(false),
 });
 
 const SearchRosterSchema = z.object({
@@ -835,6 +838,9 @@ const SearchRosterSchema = z.object({
   /** each query is searched again after this many days */
   refresh_days: z.number().int().min(1).default(90),
   per_run: z.number().int().min(0).max(200).default(30),
+  /** paused: no company searches, no lookups and no leads, but the fact-check still names it as a supplier group, so
+   *  pnpm signals:report keeps counting its signals (resume when it reads WEAK or PITCH) */
+  paused: z.boolean().default(false),
 });
 
 const ImportRosterSchema = z.object({
@@ -845,6 +851,9 @@ const ImportRosterSchema = z.object({
   regions: z.array(z.string()).min(1),
   refresh_days: z.number().int().min(1).default(365),
   per_run: z.number().int().min(0).max(200).default(30),
+  /** paused: no company searches, no lookups and no leads, but the fact-check still names it as a supplier group, so
+   *  pnpm signals:report keeps counting its signals (resume when it reads WEAK or PITCH) */
+  paused: z.boolean().default(false),
 });
 
 export const RosterSchema = z.discriminatedUnion("kind", [UsaRosterSchema, SearchRosterSchema, ImportRosterSchema]);
