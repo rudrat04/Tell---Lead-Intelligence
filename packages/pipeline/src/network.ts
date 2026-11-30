@@ -3,6 +3,7 @@ import { exaPeopleSearch, normCompany, type PeopleSearch } from "@tell/watchers"
 import { warmPaths, championMove, type Contact, type NetworkRow } from "@tell/people";
 import { getDb, networkContacts, accounts, people, signals, usageDaily, and, eq, inArray, isNull, sql } from "@tell/db";
 import { applyPackIdentity } from "./scheduled.js";
+import { capOf } from "@tell/config";
 
 const DAY = 86_400_000;
 type Row = NetworkRow & { id: string; currentCompany: string | null };
@@ -52,8 +53,8 @@ export async function runChampionWatch(opts: { pack: Pack; now?: Date; search?: 
 
   const month = now.toISOString().slice(0, 7);
   const [used] = (await db.execute(sql`select coalesce(sum(used), 0)::int as n from ${usageDaily} where service = 'exa_champion' and to_char(day, 'YYYY-MM') = ${month}`)).rows as { n: number }[];
-  const perMonth = opts.perMonth ?? Number(process.env.CHAMPION_PER_MONTH ?? 10);
-  let budget = Math.min(opts.perRun ?? Number(process.env.CHAMPION_PER_RUN ?? 10), perMonth - (used?.n ?? 0));
+  const perMonth = opts.perMonth ?? capOf("CHAMPION_PER_MONTH");
+  let budget = Math.min(opts.perRun ?? capOf("CHAMPION_PER_RUN"), perMonth - (used?.n ?? 0));
   if (budget <= 0) return { ...res, skipped: "monthly champion search cap reached" };
 
   // re-check each client at most every 21 days

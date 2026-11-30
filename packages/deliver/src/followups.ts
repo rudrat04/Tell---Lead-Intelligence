@@ -1,4 +1,4 @@
-import { industryCounts, type Pack } from "@tell/config";
+import { industryCounts, type Pack, capOf } from "@tell/config";
 import { WriterClient, writerEffort, analyzeLead, type AnalystInput } from "@tell/extract";
 import { getDb, deliveries, labels, accounts, signals, jobs, jobBoards, eq, and, sql } from "@tell/db";
 import { neonUsage } from "@tell/pipeline";
@@ -51,7 +51,7 @@ export async function runFollowups(opts: { pack: Pack; dryRun?: boolean; now?: D
   res.due = due.length;
   if (!due.length) return res;
   const usage = neonUsage();
-  const cap = Number(process.env.WRITER_DAILY_CAP_USD ?? 0.08);
+  const cap = capOf("WRITER_DAILY_CAP_USD");
   let writer: WriterClient | null = null;
   if (opts.draft === false) res.skipped = "facts only";
   else if (!process.env.ANTHROPIC_API_KEY) res.skipped = "no ANTHROPIC_API_KEY";

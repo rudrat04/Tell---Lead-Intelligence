@@ -4,6 +4,7 @@ import { alertEvents, storeAlertEvents, neonUsage, type AlertItem, type UsageSto
 import { getDb, companySeeds } from "@tell/db";
 import { gmailMails, mailText } from "./tender-mail.js";
 import type { GmailMessage } from "./bounces.js";
+import { capOf } from "@tell/config";
 
 /**
  * Alert emails you subscribed to, read as signals (Dec 1 2026; pack `opportunities.feeds.alert_mail`, policy.ts
@@ -61,7 +62,7 @@ export async function runAlertMail(pack: Pack, opts: { now?: Date; write?: boole
   const now = opts.now ?? new Date(), cfg = pack.opportunities.feeds?.alert_mail, usage = opts.deps?.usage ?? neonUsage();
   if (!cfg?.enabled) return { status: "skipped", reason: "feeds.alert_mail off", mails: 0, items: 0 };
   if (process.env.ALERT_MAIL === "off") return { status: "skipped", reason: "ALERT_MAIL=off", mails: 0, items: 0 };
-  const capUsd = Number(process.env.ALERT_MAIL_DAILY_CAP_USD ?? 0.03);
+  const capUsd = capOf("ALERT_MAIL_DAILY_CAP_USD");
   let llm = opts.deps?.llm;
   if (llm === undefined) { const left = capUsd - (await usage.spentToday("haiku_alert_mail")); llm = process.env.ANTHROPIC_API_KEY && left > 0.001 ? new HaikuClient({ capUsd: left }) : null; }
   const got = await (opts.deps?.mails ?? (() => gmailMails(cfg.query || DEFAULT_QUERY, cfg.per_run, SEEN, ["tender_mail"])))().catch((e: Error) => ({ skipped: e.message.slice(0, 120) }));

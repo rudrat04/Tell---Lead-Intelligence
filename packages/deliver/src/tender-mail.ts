@@ -4,6 +4,7 @@ import { storeTenders, tenderFrom, tenderRows, sheetRecords, parseCsv, neonUsage
 import { getDb, companySeeds, and, eq, inArray } from "@tell/db";
 import { googleAccessToken } from "./gmail.js";
 import type { GmailMessage } from "./bounces.js";
+import { capOf } from "@tell/config";
 
 /**
  * Tender alerts from your mailbox, read automatically: the portals (GeM, CPPP, state e-procurement) can't be read by a
@@ -96,7 +97,7 @@ export async function gmailMails(query: string, max: number, seenSource: string 
 export async function runTenderMail(pack: Pack, opts: { now?: Date; write?: boolean; deps?: TenderMailDeps } = {}): Promise<{ status: "ok" | "skipped"; reason?: string; mails: number; tenders: number }> {
   const now = opts.now ?? new Date(), usage = opts.deps?.usage ?? neonUsage();
   if (process.env.TENDER_MAIL === "off") return { status: "skipped", reason: "TENDER_MAIL=off", mails: 0, tenders: 0 };
-  const capUsd = Number(process.env.TENDER_MAIL_DAILY_CAP_USD ?? 0.03), max = Number(process.env.TENDER_MAIL_PER_RUN ?? 20);
+  const capUsd = capOf("TENDER_MAIL_DAILY_CAP_USD"), max = capOf("TENDER_MAIL_PER_RUN");
   let llm = opts.deps?.llm;
   if (llm === undefined) { const left = capUsd - (await usage.spentToday("haiku_tender_mail")); llm = process.env.ANTHROPIC_API_KEY && left > 0.001 ? new HaikuClient({ capUsd: left }) : null; }
   if (!llm) return { status: "skipped", reason: "no Haiku budget or key", mails: 0, tenders: 0 };

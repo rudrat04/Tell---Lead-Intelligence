@@ -3,6 +3,7 @@ import { verifyEmail, hunterFind, prospeoFind, inboxTrueVerify, apolloFind, webE
 import { localPart, patternsFor, isRoleAddress, type Pattern } from "@tell/people";
 import { getDb, accounts, people, emails, usageDaily, domainMail, and, eq, inArray, sql } from "@tell/db";
 import { neonUsage, type UsageStore } from "./usage.js";
+import { capOf } from "@tell/config";
 
 /**
  * Better addresses for today's leads only (after the free pattern / site / DNS step):
@@ -56,7 +57,7 @@ export async function finderMonthUsed(service: string): Promise<number> {
 let hunterLive: { left: number } | null | undefined; // undefined = not asked yet this run
 export async function hunterHasRoom(month: (service: string) => Promise<number>, cap: number, ask: () => Promise<number | null> = hunterCreditsLeft): Promise<boolean> {
   if (hunterLive === undefined) { const n = await ask().catch(() => null); hunterLive = n == null ? null : { left: n }; }
-  return hunterLive ? hunterLive.left > Number(process.env.HUNTER_RESERVE ?? 0) : (await month("hunter")) < cap;
+  return hunterLive ? hunterLive.left > capOf("HUNTER_RESERVE") : (await month("hunter")) < cap;
 }
 /** A Hunter credit spent (a find, or a domain search that listed people). */
 export function hunterSpent(n = 1): void { if (hunterLive) hunterLive.left -= n; }
@@ -81,8 +82,8 @@ export function candidateAddresses(fullName: string, domain: string, learned: Pa
 export interface WaterfallKeys { qev: boolean; hunter: boolean; prospeo: boolean; inboxtrue: boolean; apollo: boolean; web: boolean }
 const envKeys = (): WaterfallKeys => ({ qev: !!process.env.QUICKEMAILVERIFICATION_API_KEY, hunter: !!process.env.HUNTER_API_KEY, prospeo: !!process.env.PROSPEO_API_KEY,
   inboxtrue: !!process.env.INBOXTRUE_API_KEY, apollo: !!process.env.APOLLO_API_KEY, web: !!(process.env.SERPER_API_KEY || process.env.TAVILY_API_KEY) });
-const envCaps = () => ({ qev: Number(process.env.QEV_PER_DAY ?? 90), hunter: Number(process.env.HUNTER_PER_MONTH ?? 45), prospeo: Number(process.env.PROSPEO_PER_MONTH ?? 40),
-  inboxtrue: Number(process.env.INBOXTRUE_PER_DAY ?? 50), apollo: Number(process.env.APOLLO_PER_MONTH ?? 40), web: Number(process.env.EMAIL_WEB_PER_DAY ?? 20),
+const envCaps = () => ({ qev: capOf("QEV_PER_DAY"), hunter: capOf("HUNTER_PER_MONTH"), prospeo: capOf("PROSPEO_PER_MONTH"),
+  inboxtrue: capOf("INBOXTRUE_PER_DAY"), apollo: capOf("APOLLO_PER_MONTH"), web: capOf("EMAIL_WEB_PER_DAY"),
   permutations: Number(process.env.EMAIL_PERMUTATIONS ?? 4) });
 
 /** The step calls (tests pass fakes). */

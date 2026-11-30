@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { SET_ASIDE_CODES, toRegex, inScope, type Pack, type Roster, type OpportunityDef, type SetAsideFamily } from "@tell/config";
+import { SET_ASIDE_CODES, toRegex, inScope, type Pack, type Roster, type OpportunityDef, type SetAsideFamily, capOf } from "@tell/config";
 import { searchJSearch, jsearchProvider, type JSearchJob, type JSearchQuery } from "@tell/watchers";
 import { monthUsed, countRequest } from "./discover-jsearch.js";
 import { looksLikeStaffing } from "@tell/intel";
@@ -344,7 +344,7 @@ export function rosterRecords(id: string, r: Roster, ms: { name: string; facts: 
 
 /** SAM requests a day for roster websites (usage_daily "sam_uei"); personal keys get 10 a day and the SAM extract
  *  (niche sam_entities) uses 2 */
-export const SAM_UEI_PER_DAY = () => Number(process.env.SAM_UEI_PER_DAY ?? 7);
+export const SAM_UEI_PER_DAY = () => capOf("SAM_UEI_PER_DAY");
 
 /**
  * The website each pending member registered in SAM.gov, looked up by UEI (8 per request, inside SAM_UEI_PER_DAY).
@@ -845,7 +845,7 @@ export async function attachPrecedents(leads: OppLead[], checks: Map<string, Eve
  * template lines. Federal recompetes keep theirs (their record says it). Mutates the leads.
  */
 export async function explainLeads(leads: OppLead[], opts: { llm?: (LlmClient & { spent?: number }) | null; usage?: UsageStore } = {}): Promise<number> {
-  const usage = opts.usage ?? neonUsage(), cap = Number(process.env.EXPLAIN_DAILY_CAP_USD ?? 0.03);
+  const usage = opts.usage ?? neonUsage(), cap = capOf("EXPLAIN_DAILY_CAP_USD");
   let llm = opts.llm;
   if (llm === undefined) { const left = cap - (await usage.spentToday("haiku_explain")); llm = process.env.ANTHROPIC_API_KEY && left > 0.001 ? new HaikuClient({ capUsd: left }) : null; }
   if (!llm) return 0;
@@ -948,7 +948,7 @@ export function fitSettled(keys: string[], cached: Map<string, { verdict: string
 
 export async function proveFits(cands: OppLead[], pack: Pack, opts: { now: Date; write: boolean; want: number; fit?: FitDeps }): Promise<{ leads: OppLead[]; proven: number; unproven: number; checks: number }> {
   const db = getDb(), usage = opts.fit?.usage ?? neonUsage();
-  const cap = Number(process.env.FIT_DAILY_CAP_USD ?? 0.03), perRun = Number(process.env.FIT_CHECKS_PER_RUN ?? 30), fcCap = Number(process.env.FIRECRAWL_PER_DAY ?? 10);
+  const cap = capOf("FIT_DAILY_CAP_USD"), perRun = capOf("FIT_CHECKS_PER_RUN"), fcCap = capOf("FIRECRAWL_PER_DAY");
   let llm: (LlmClient & { spent?: number }) | null | undefined = opts.fit?.llm;
   if (llm === undefined) {
     const left = cap - (await usage.spentToday("haiku_fit"));

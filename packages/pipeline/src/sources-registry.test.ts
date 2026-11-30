@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SOURCES, SHARED_WATCHER_FILES, packSwitch, loadFixturePack } from "@tell/config";
+import { SOURCES, SHARED_WATCHER_FILES, CAPS, packSwitch, loadFixturePack } from "@tell/config";
 import { parse } from "yaml";
 import { SOURCE_POLICY } from "@tell/watchers";
 
@@ -44,29 +44,6 @@ describe("source registry", () => {
     expect(refused).toEqual([]);
   });
 
-  it("every cap's env var is read in code with the same default", () => {
-    const wrong: string[] = [];
-    for (const s of SOURCES) for (const c of s.caps) {
-      const re = new RegExp(`process\\.env\\.${c.env}\\s*\\?\\?\\s*([0-9.]+)`, "g");
-      const defaults = CODE.flatMap((f) => [...f.text.matchAll(re)].map((m) => Number(m[1])));
-      if (!defaults.length) wrong.push(`${s.id}: ${c.env} is not read anywhere`);
-      else if (defaults.some((d) => d !== c.default)) wrong.push(`${s.id}: ${c.env} defaults to ${[...new Set(defaults)].join(" / ")} in code, ${c.default} here`);
-    }
-    expect(wrong).toEqual([]);
-  });
-
-  it("every workflow fallback for a cap (vars.X || 'n') is the one the registry records", () => {
-    const wf = readdirSync(join(ROOT, ".github/workflows")).filter((f) => f.endsWith(".yml")).map((f) => readFileSync(join(ROOT, ".github/workflows", f), "utf8")).join("\n");
-    const wrong: string[] = [];
-    for (const s of SOURCES) for (const c of s.caps) {
-      const vals = [...wf.matchAll(new RegExp(`\\b${c.env}:\\s*\\$\\{\\{\\s*vars\\.${c.env}\\s*\\|\\|\\s*'([0-9.]+)'`, "g"))].map((m) => Number(m[1]));
-      const want = c.workflow ?? c.default;
-      if (vals.some((v) => v !== want)) wrong.push(`${s.id}: ${c.env} is ${[...new Set(vals)].join(" / ")} in the workflows, ${want} here`);
-      if (c.workflow != null && !vals.length) wrong.push(`${s.id}: ${c.env} has a workflow value here but no workflow sets it`);
-    }
-    expect(wrong).toEqual([]);
-  });
-
   it("a legacy-only source's workflow steps run only with LEGACY_LEADS=on", () => {
     const steps = readdirSync(join(ROOT, ".github/workflows")).filter((f) => f.endsWith(".yml"))
       .flatMap((f) => Object.values((parse(readFileSync(join(ROOT, ".github/workflows", f), "utf8")) as { jobs: Record<string, { steps?: { run?: string; if?: string }[] }> }).jobs)
@@ -80,9 +57,8 @@ describe("source registry", () => {
     expect(wrong).toEqual([]);
   });
 
-  it("every usage key it names is one the code counts", () => {
-    const missing = SOURCES.flatMap((s) => s.caps.filter((c) => c.usage && !CODE.some((f) => f.text.includes(`"${c.usage}"`))).map((c) => `${s.id}: ${c.usage}`));
-    expect(missing).toEqual([]);
+  it("every cap a source names is declared in caps.ts", () => {
+    expect(SOURCES.flatMap((s) => s.caps.filter((c) => !(c in CAPS)).map((c) => `${s.id}: ${c}`))).toEqual([]);
   });
 
   it("every watcher file belongs to a source (or is plumbing)", () => {

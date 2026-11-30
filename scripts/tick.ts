@@ -3,7 +3,7 @@
  * This repo is public, so Actions logs are public: print counts only, never post text or secrets.
  */
 import "dotenv/config";
-import { loadPack } from "@tell/config";
+import { loadPack, capOf } from "@tell/config";
 import { runScheduledTick } from "@tell/pipeline";
 import { getDb, runs, sql } from "@tell/db";
 
@@ -22,7 +22,7 @@ if (i > 0) {
 
 const res = await runScheduledTick({
   pack: await loadPack(),
-  dailyCapUsd: Number(process.env.HAIKU_DAILY_CAP_USD ?? 0.06),
+  dailyCapUsd: capOf("HAIKU_DAILY_CAP_USD"),
   maxPerSource: process.env.TICK_MAX_PER_SOURCE ? Number(process.env.TICK_MAX_PER_SOURCE) : undefined,
 });
 

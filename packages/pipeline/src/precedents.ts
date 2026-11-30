@@ -6,6 +6,7 @@ import { getDb, tenderPrecedents, companySeeds, inArray, and, eq } from "@tell/d
 import { neonUsage, type UsageStore } from "./usage.js";
 import { normSupplier } from "./trades.js";
 import { persistNicheRecords, type NicheRecord, type NicheResult } from "./niche.js";
+import { capOf } from "@tell/config";
 
 /**
  * Precedents for public tenders: who won this kind of work before, from whom, how big and at what price. A bidder sees
@@ -101,7 +102,7 @@ export async function precedentsFor(evs: PrecedentEvent[], pack: Pack, opts: { n
   for (const r of await db.select().from(tenderPrecedents).where(inArray(tenderPrecedents.id, [...kinds.keys()]))) {
     if (new Date(r.checkedAt) >= since) byKey.set(r.id, (r.rows as Precedent[]) ?? []);
   }
-  const perRun = Number(process.env.PRECEDENTS_PER_RUN ?? 4), perDay = Number(process.env.PRECEDENT_PER_DAY ?? 6), capUsd = Number(process.env.PRECEDENT_DAILY_CAP_USD ?? 0.02);
+  const perRun = capOf("PRECEDENTS_PER_RUN"), perDay = capOf("PRECEDENT_PER_DAY"), capUsd = capOf("PRECEDENT_DAILY_CAP_USD");
   let llm = opts.deps?.llm;
   if (llm === undefined) {
     const left = capUsd - (await usage.spentToday("haiku_precedent"));
@@ -155,7 +156,7 @@ async function resolveWinners(byKey: Map<string, Precedent[]>, kinds: Map<string
     todo.set(x.k, { source: "precedent", name: x.r.winner, query: x.r.winner, segment: "auto", regions: [x.region],
       signal: { type: "precedent", quote: x.r.quote, url: x.r.url, observedAt: x.r.date ? new Date(`${x.r.date}T00:00:00Z`) : opts.now } });
   }
-  const recs = [...todo.values()].slice(0, Number(process.env.PRECEDENT_RESOLVE_PER_RUN ?? 6));
+  const recs = [...todo.values()].slice(0, capOf("PRECEDENT_RESOLVE_PER_RUN"));
   if (opts.write && persist && recs.length) {
     const res: NicheResult = { source: "precedent", records: 0, companies: 0, looked: 0, resolved: 0, accountsNew: 0, signals: 0, noMatch: 0, notRegion: 0, filtered: 0, badSite: 0, capped: 0, errors: 0 };
     // free resolvers only (Wikidata, Brandfetch, Maps, ...): precedents must not spend the Exa searches that resolve

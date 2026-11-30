@@ -12,7 +12,7 @@
  *    next to the people, never as a person: the buyer part of the score is unchanged.
  */
 import { createHash } from "node:crypto";
-import { toRegex, type Pack } from "@tell/config";
+import { toRegex, type Pack, capOf } from "@tell/config";
 import { worksAt } from "@tell/intel";
 import { extractAddresses, pickContact, type Contact, type Person } from "@tell/people";
 import { fetchSitePages, serperPlaces, type SearchHit } from "@tell/watchers";
@@ -114,7 +114,7 @@ export async function serperPeople(
   if (!key && !opts.search) return { looked: 0, found: 0, skipped: "SERPER_API_KEY not set" };
   const todo = targets.filter((id) => !contacts.get(id));
   if (!todo.length) return { looked: 0, found: 0 };
-  const write = opts.write !== false, usage = opts.usage ?? neonUsage(), cap = Number(process.env.SERPER_PEOPLE_PER_DAY ?? 10);
+  const write = opts.write !== false, usage = opts.usage ?? neonUsage(), cap = capOf("SERPER_PEOPLE_PER_DAY");
   const search = opts.search ?? (async (q: string) => {
     // no date filter: a profile is as good as its current title, however old the page
     const res = await fetch("https://google.serper.dev/search", { method: "POST", headers: { "x-api-key": key!, "content-type": "application/json" }, body: JSON.stringify({ q, num: 10, gl: "in", hl: "en" }), signal: AbortSignal.timeout(30_000) });
@@ -126,7 +126,7 @@ export async function serperPeople(
     inArray(peopleSearches.accountId, todo), eq(peopleSearches.provider, SOURCE), sql`${peopleSearches.searchedAt} > ${new Date(Date.now() - REFRESH_DAYS * DAY)}`,
   ))).map((r) => r.a));
   const accts = await db.select({ id: accounts.id, domain: accounts.domain, size: accounts.sizeBand, name: accounts.name }).from(accounts).where(inArray(accounts.id, todo));
-  let budget = opts.max ?? Number(process.env.SERPER_PEOPLE_PER_RUN ?? 5), looked = 0, found = 0;
+  let budget = opts.max ?? capOf("SERPER_PEOPLE_PER_RUN"), looked = 0, found = 0;
   for (const a of accts) {
     if (recent.has(a.id) || budget <= 0 || !a.name) continue;
     if ((await usage.spentToday("serper_people")) >= cap) return { looked, found, skipped: "daily cap reached" };
@@ -179,8 +179,8 @@ export async function companyReach(ids: string[], opts: { write?: boolean; deps?
   const blocked = new Set(sup.map((r) => r.d).filter(Boolean));
   const hashes = new Set(sup.map((r) => r.h).filter(Boolean));
   const forgotten = (addr: string | null) => !!addr && hashes.has(createHash("sha256").update(addr.trim().toLowerCase()).digest("hex"));
-  const phoneCap = Number(process.env.COMPANY_PHONE_PER_DAY ?? 10);
-  let budget = opts.max ?? Number(process.env.COMPANY_REACH_PER_RUN ?? 15);
+  const phoneCap = capOf("COMPANY_PHONE_PER_DAY");
+  let budget = opts.max ?? capOf("COMPANY_REACH_PER_RUN");
   const deadline = Date.now() + (opts.deadlineMs ?? 3 * 60_000);
   for (const a of accts) {
     if (blocked.has(a.domain)) continue;

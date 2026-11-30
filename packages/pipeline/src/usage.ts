@@ -1,12 +1,14 @@
 import { getDb, usageDaily, and, eq, sql } from "@tell/db";
+import type { UsageKey } from "@tell/config";
 
 /** Calendar day in IST (the digest and budgets run on Indian time). */
 export const istDay = (d = new Date()) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 
 export interface UsageStore {
-  spentToday(service: string): Promise<number>;
-  addSpend(service: string, usd: number, limit: number): Promise<void>;
+  /** service = a usage_daily counter declared in config/src/caps.ts USAGE_KEYS */
+  spentToday(service: UsageKey): Promise<number>;
+  addSpend(service: UsageKey, usd: number, limit: number): Promise<void>;
 }
 
 /** Daily spend persisted in Neon `usage_daily`, so the cap holds across every tick of the day. */

@@ -3,6 +3,7 @@ import { HaikuClient, buildPlay, type LlmClient, type BuilderEvidence } from "@t
 import { getDb, builtPlays } from "@tell/db";
 import { neonUsage, type UsageStore } from "./usage.js";
 import type { ScoreRunResult, StoredPlay } from "./score.js";
+import { capOf } from "@tell/config";
 
 /** Evidence items the builder reads per account (strongest first). */
 export const BUILDER_MAX_EVIDENCE = 8;
@@ -18,7 +19,7 @@ export async function buildMissingPlays(candidates: ScoreRunResult["playCandidat
   if (!pack.plays.build?.enabled || !candidates.length) return { ...res, ...(candidates.length ? {} : { skipped: "nothing to build" }) };
   let llm = opts.llm ?? null, haiku: HaikuClient | null = null;
   const usage = opts.usage ?? (opts.llm ? null : neonUsage());
-  const cap = Number(process.env.HAIKU_DAILY_CAP_USD ?? 0.06);
+  const cap = capOf("HAIKU_DAILY_CAP_USD");
   if (!llm) {
     if (!process.env.ANTHROPIC_API_KEY) return { ...res, skipped: "no ANTHROPIC_API_KEY" };
     const left = cap - (await usage!.spentToday("haiku"));

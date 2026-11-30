@@ -26,17 +26,16 @@ describe("pnpm sources", () => {
     expect(formatSources({}, {}, { now, sources: [gated] })).toMatch(/daily: pnpm x · skipped while LEGACY_LEADS is off/);
   });
   it("the text groups by product and shows today's use against each cap", () => {
-    const t = formatSources({}, { qev: { used: 12 } }, { now, sources: [src({ caps: [{ env: "QEV_PER_DAY", default: 90, per: "day", usage: "qev" }] }), src({ id: "y", serves: ["shared"], status: "paused" })] });
+    const t = formatSources({}, { qev: { used: 12 } }, { now, sources: [src({ caps: ["QEV_PER_DAY"] }), src({ id: "y", serves: ["shared"], status: "paused" })] });
     expect(t).toMatch(/^Sources: 2 \(1 active, 0 trial, 1 paused, 0 retired\)/);
     expect(t).toMatch(/Opportunity leads\n  ACTIVE  x\s+X feed/);
     expect(t).toMatch(/caps: QEV_PER_DAY 12\/90\/day/);
     expect(t).toMatch(/Providers \(resolution, people, email\)\n  PAUSED  y/);
   });
   it("a cap shows the limit in effect: the run's recorded limit, else the workflow's, else the code's", () => {
-    const c = { env: "EVENT_DAILY_CAP_USD", default: 0.05, per: "day" as const, usage: "haiku_event", usd: true, workflow: 0.06 };
-    expect(capText(c)).toBe("EVENT_DAILY_CAP_USD 0.060 USD/day");
-    expect(capText(c, { used: 0.0994, limit: 0.25 })).toBe("EVENT_DAILY_CAP_USD 0.099/0.250 USD/day");
-    expect(capText({ env: "HUNTER_PER_MONTH", default: 45, per: "month" }, { used: 27 })).toBe("HUNTER_PER_MONTH 27/45/month");
+    expect(capText("EVENT_DAILY_CAP_USD")).toBe("EVENT_DAILY_CAP_USD 0.060 USD/day");
+    expect(capText("EVENT_DAILY_CAP_USD", { used: 0.0994, limit: 0.25 })).toBe("EVENT_DAILY_CAP_USD 0.099/0.250 USD/day");
+    expect(capText("HUNTER_PER_MONTH", { used: 27 })).toBe("HUNTER_PER_MONTH 27/45/month");
   });
   it("a source paused because it is outside the working regions isn't flagged as on in the pack", () => {
     const s = src({ status: "paused", pack: "f.x", regions: ["United States of America"] });

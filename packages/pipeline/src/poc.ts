@@ -9,6 +9,7 @@ import { peopleAt, signalDomain, type PeopleWant, type SignalContactDeps } from 
 import { findSureEmail, isSureEmail } from "./email-apis.js";
 import { HEADLINE_VERBS } from "./feeds.js";
 import { neonUsage, type UsageStore } from "./usage.js";
+import { capOf } from "@tell/config";
 
 /**
  * A free proof of concept for one prospect (`pnpm poc <their-domain>`, local only): 2-3 real leads from THEIR buyers'
@@ -134,7 +135,7 @@ export async function buildPoc(pack: Pack, site: string, opts: PocOptions = {}, 
   const storedPassed = cands.length;
 
   // 3. narrow searches for the place and the trade, each headline fact-checked
-  const capDay = Number(process.env.POC_SEARCHES_PER_DAY ?? 12), want = Math.max(0, opts.searches ?? 4);
+  const capDay = capOf("POC_SEARCHES_PER_DAY"), want = Math.max(0, opts.searches ?? 4);
   const key = process.env.SERPER_API_KEY, news = deps.news ?? (key ? serperNews({ apiKey: key, country: region === "India" ? "in" : "us", timeRange: "m" }) : null);
   const items: NewsItem[] = [];
   let searched = 0;
@@ -165,7 +166,7 @@ export async function buildPoc(pack: Pack, site: string, opts: PocOptions = {}, 
   const wantPeople = new Map<string, PeopleWant>();
   for (const l of picked) wantPeople.set(entityKey(l.entity), { name: l.entity, full: fullEntityName(l.entity, [l.happened, l.stageQuote, l.quote]), topic: l.need.what, words: topicWords(l.need.what, l.entitySells),
     owner: { company: l.entity, happened: l.happened || l.quote, need: l.need.what, sells: l.entitySells || null, text: l.stageQuote ?? "" } });
-  const { found: people } = await peopleAt(wantPeople, pack, { now, deps: deps.people, usageKey: "exa_signal_contacts", perRun: Number(process.env.POC_PEOPLE_PER_RUN ?? 3), owners: true }).catch(() => ({ found: new Map<string, SignalPerson[]>() }));
+  const { found: people } = await peopleAt(wantPeople, pack, { now, deps: deps.people, usageKey: "exa_signal_contacts", perRun: capOf("POC_PEOPLE_PER_RUN"), owners: true }).catch(() => ({ found: new Map<string, SignalPerson[]>() }));
   const leads: PocLead[] = [];
   for (const l of picked) {
     const ps = (people.get(entityKey(l.entity)) ?? []).slice(0, 3);

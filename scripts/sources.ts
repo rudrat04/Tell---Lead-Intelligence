@@ -4,7 +4,7 @@
  *   pnpm sources
  */
 import "dotenv/config";
-import { loadPack, SOURCES } from "@tell/config";
+import { loadPack, CAPS, type CapDef } from "@tell/config";
 import { getDb, usageDaily, inArray } from "@tell/db";
 import { formatSources, istDay, type CapUse } from "@tell/pipeline";
 
@@ -14,7 +14,7 @@ const pack = await loadPack();
 const used: Record<string, CapUse> = {};
 if (process.env.DATABASE_URL) {
   try {
-    const caps = SOURCES.flatMap((s) => s.caps).filter((c) => c.usage);
+    const caps = Object.values(CAPS as Record<string, CapDef>).filter((c) => c.usage);
     const keys = [...new Set(caps.map((c) => c.usage!))];
     const rows = await getDb().select().from(usageDaily).where(inArray(usageDaily.service, keys));
     const today = istDay(), month = today.slice(0, 7);

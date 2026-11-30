@@ -1,4 +1,4 @@
-import { inScope, type Pack } from "@tell/config";
+import { inScope, type Pack, capOf } from "@tell/config";
 import {
   fetchShortages, fetchAndaHolders, holderCounts, fetchExpiringAwards, fetchNewProviders, exaCompanySearch, companyKey, isSourceEnabled,
   fetchClearances, fetchAndaApprovals, fetchNewAwards, socrataRows, fillTemplate, fetchFormDFilings, fetchFormDDetail,
@@ -140,7 +140,7 @@ export function interleaveBySegment<T extends { segment: string }>(xs: T[]): T[]
 // wall-clock budget for one process (unset = none): set by the daily chain, not by the ticks' drain
 const NICHE_STARTED = Date.now();
 export function pastNicheDeadline(now = Date.now()): boolean {
-  const m = Number(process.env.NICHE_MAX_MINUTES ?? 0);
+  const m = capOf("NICHE_MAX_MINUTES");
   return m > 0 && now - NICHE_STARTED > m * 60_000;
 }
 
@@ -163,7 +163,7 @@ export async function persistNicheRecords(records: NicheRecord[], deps: Deps, re
   const wiki = deps.wiki !== undefined ? deps.wiki : live && rcfg.wikidata ? wikidataCompanies : null;
   const brand = deps.brand !== undefined ? deps.brand : live && process.env.BRANDFETCH_SEARCH_API ? (n: string) => brandfetchSearch(n) : null;
   const diffbot = deps.diffbot !== undefined ? deps.diffbot : live && process.env.DIFFBOT_TOKEN ? (n: string) => diffbotOrganizations({ name: n }) : null;
-  const brandTotal = Number(process.env.BRANDFETCH_BRAND_TOTAL ?? 90);
+  const brandTotal = capOf("BRANDFETCH_BRAND_TOTAL");
   const brandFacts = deps.brandFacts !== undefined ? deps.brandFacts : live && process.env.BRANDFETCH_BRAND_API ? async (d: string) => {
     if ((await brandFetchesUsed()) >= brandTotal) return null;
     const r = await brandfetchBrand(d);
@@ -171,7 +171,7 @@ export async function persistNicheRecords(records: NicheRecord[], deps: Deps, re
     return r.facts;
   } : null;
   // organisations a day for niche names (each is 25 Diffbot credits; company facts has its own DIFFBOT_FACTS_PER_DAY)
-  const diffbotCap = Number(process.env.DIFFBOT_PER_DAY ?? 6);
+  const diffbotCap = capOf("DIFFBOT_PER_DAY");
   const serperKey = process.env.SERPER_API_KEY;
   const web = deps.web !== undefined ? deps.web : live && rcfg.web_per_day > 0 && serperKey ? ((q: string, region: string) => serperOrganic(serperKey, q, region === "India" ? "in" : "us")) : null;
   let classify = deps.classify;
@@ -774,7 +774,7 @@ export async function drainNicheQueue(deps: Deps & { limit?: number }): Promise<
 /** Haiku segment classifier for "auto" records, within the shared Haiku daily cap; null without a key or budget. */
 async function makeClassifier(pack: Pack, usage: UsageStore): Promise<((name: string, domain: string, description: string) => Promise<string | null>) | null> {
   if (!process.env.ANTHROPIC_API_KEY || !Object.keys(pack.icp.segment_descriptions).length) return null;
-  const cap = Number(process.env.HAIKU_DAILY_CAP_USD ?? 0.06);
+  const cap = capOf("HAIKU_DAILY_CAP_USD");
   const left = cap - (await usage.spentToday("haiku"));
   if (left <= 0) return null;
   const llm = new HaikuClient({ capUsd: Math.min(left, 0.2) });

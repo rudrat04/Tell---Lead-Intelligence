@@ -103,7 +103,7 @@ Before changing an area, read its section in `docs/invariants.md` (Core rules ·
 - **Every news / signal lead is fact-checked against its own text** (`extract/event-check.ts`): quotes word for word or the event is unclear. Bump `EVENT_CHECK_VERSION` when the prompt or checks change.
 - **Proof of fit**: a news / signal lead goes out only when the beneficiary's own site shows it sells what the event needs (a quote found word for word).
 - **Never guess a domain, an email or a phone.** One candidate domain must match the name; only `verified` or `observed` emails are shown.
-- **Paid calls are capped and counted before they are made** (`usage_daily`, one key per service); fallbacks never change the primary's output.
+- **Paid calls are capped and counted before they are made** (`usage_daily`, one key per service); fallbacks never change the primary's output. Every cap lives in `packages/config/src/caps.ts` (`CAPS`: default, period, usage key, the workflow's fallback) and is read only with `capOf("NAME")` (env var when set to a number, else the default); every usage counter is in `USAGE_KEYS` and the usage store only takes those. `caps.test.ts` fails on a raw env read, an undeclared or unused cap or counter, or a workflow fallback that differs.
 - **Working regions** (`pack.yaml regions`) pause everything outside them; a roster with `paused: true` gets no searches and no leads but its signals are still counted by `pnpm signals:report`.
 - **Industry scope**: an industry only sees the signal types it counts; plays and capabilities fire only in their industries.
 - **Public repo**: no real names in tests, docs or commits; CI prints counts only; `--show` / `--dry` / `--test` refuse to run under `CI`.

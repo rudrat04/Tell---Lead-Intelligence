@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { toRegex, type Pack } from "@tell/config";
+import { toRegex, type Pack, capOf } from "@tell/config";
 import { pickContact, titleFitsCompany, type Contact, type Person } from "@tell/people";
 import { hunterDomainSearch, type DomainPerson } from "@tell/watchers";
 import { getDb, accounts, people, peopleSearches, emails, suppressionList, and, eq, inArray, sql } from "@tell/db";
@@ -35,7 +35,7 @@ export async function domainContacts(
   opts: { write?: boolean; search?: typeof hunterDomainSearch; max?: number; preferred?: Map<string, string[]>; usage?: UsageStore; hunterLeft?: () => Promise<number | null> } = {},
 ): Promise<{ looked: number; found: number; skipped?: string }> {
   if (!process.env.HUNTER_API_KEY && !opts.search) return { looked: 0, found: 0, skipped: "HUNTER_API_KEY not set" };
-  const write = opts.write !== false, usage = opts.usage ?? neonUsage(), cap = Number(process.env.HUNTER_PER_MONTH ?? 45);
+  const write = opts.write !== false, usage = opts.usage ?? neonUsage(), cap = capOf("HUNTER_PER_MONTH");
   const todo = targets.filter((id) => !contacts.get(id));
   if (!todo.length) return { looked: 0, found: 0 };
   const db = getDb();
@@ -43,7 +43,7 @@ export async function domainContacts(
     inArray(peopleSearches.accountId, todo), eq(peopleSearches.provider, "hunter-domain"), sql`${peopleSearches.searchedAt} > ${new Date(Date.now() - REFRESH_DAYS * DAY)}`,
   ))).map((r) => r.a));
   const accts = await db.select({ id: accounts.id, domain: accounts.domain, size: accounts.sizeBand, name: accounts.name }).from(accounts).where(inArray(accounts.id, todo));
-  let budget = opts.max ?? Number(process.env.HUNTER_DOMAIN_PER_RUN ?? 5), looked = 0, found = 0;
+  let budget = opts.max ?? capOf("HUNTER_DOMAIN_PER_RUN"), looked = 0, found = 0;
   for (const a of accts) {
     if (recent.has(a.id) || budget <= 0) continue;
     if (!(await hunterHasRoom(monthUsed, cap, opts.hunterLeft))) return { looked, found, skipped: "Hunter's credits are spent" };

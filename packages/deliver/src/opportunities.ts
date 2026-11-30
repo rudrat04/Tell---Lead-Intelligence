@@ -14,6 +14,7 @@ import { appendPendingLeads } from "./sheet-sync.js";
 import { sendTelegram, telegramConfigured, tgEsc, type TgMessage } from "./telegram.js";
 import { greeting, emailText, sureEmail } from "./render.js";
 import { gmailSender, type Sender } from "./gmail.js";
+import { capOf, type UsageKey } from "@tell/config";
 
 /**
  * Opportunity leads out (`pnpm opps`): Telegram (summary + one message per lead with Good / Bad / Find email /
@@ -449,7 +450,7 @@ async function awardNotices(pack: Pack, now: Date, real: boolean): Promise<{ msg
     done.push(a.url);
     if (!sent.length) continue;
     const k = entityKey(a.winner.winner);
-    const found = k.length >= 3 ? (await peopleAt(new Map([[k, { name: a.winner.winner, full: a.winner.winner, topic: null, words: [] }]]), pack, { now, usageKey: "exa_customer_contacts", perRun: Number(process.env.CUSTOMER_CONTACTS_PER_RUN ?? 4), owners: false }).catch(() => null))?.found : undefined;
+    const found = k.length >= 3 ? (await peopleAt(new Map([[k, { name: a.winner.winner, full: a.winner.winner, topic: null, words: [] }]]), pack, { now, usageKey: "exa_customer_contacts", perRun: capOf("CUSTOMER_CONTACTS_PER_RUN"), owners: false }).catch(() => null))?.found : undefined;
     msgs.push(awardMessage(a, [...new Map(sent.map((x) => [x.name, x])).values()], found?.get(k) ?? [], now));
   }
   return { msgs, mark: async () => { if (real) for (const u of done) await markAwardNotified(u, now); } };
@@ -547,10 +548,10 @@ export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean;
 // ------------------------------------------------------------------------------------------------ drafts on click
 
 /** The writer for on-click drafts: Sonnet while its daily cap lasts (usage_daily "sonnet"), then Haiku with thinking. */
-async function draftWriter(): Promise<{ llm: LlmClient & { spent: number }; service: string; cap: number } | null> {
+async function draftWriter(): Promise<{ llm: LlmClient & { spent: number }; service: UsageKey | null; cap: number } | null> {
   if (!process.env.ANTHROPIC_API_KEY) return null;
   const usage = neonUsage();
-  const sCap = Number(process.env.WRITER_DAILY_CAP_USD ?? 0.08), hCap = Number(process.env.HAIKU_WRITER_DAILY_CAP_USD ?? 0.03);
+  const sCap = capOf("WRITER_DAILY_CAP_USD"), hCap = capOf("HAIKU_WRITER_DAILY_CAP_USD");
   const sLeft = sCap - (await usage.spentToday(WRITER_USAGE));
   if (sLeft > 0.01) return { llm: new WriterClient({ capUsd: sLeft, effort: writerEffort() }), service: WRITER_USAGE, cap: sCap };
   const hLeft = hCap - (await usage.spentToday("haiku_writer"));
@@ -604,7 +605,7 @@ export async function runDraftRequests(pack: Pack, opts: { writer?: LlmClient; s
   if (!reqs.length) return out;
   const db = getDb();
   const rows = await db.select({ id: deliveries.id, row: deliveries.sheetRow, context: deliveries.context }).from(deliveries).where(inArray(deliveries.id, reqs.map((r) => r.d)));
-  const w = opts.writer ? { llm: opts.writer as LlmClient & { spent: number }, service: "", cap: 0 } : await draftWriter();
+  const w = opts.writer ? { llm: opts.writer as LlmClient & { spent: number }, service: null, cap: 0 } : await draftWriter();
   const cells = new Map<string, string>(), done: string[] = [], tg: TgMessage[] = [];
   for (const req of reqs) {
     const r = rows.find((x) => x.id === req.d);

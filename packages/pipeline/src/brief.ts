@@ -1,4 +1,4 @@
-import { toRegex, type Brief, type Pack } from "@tell/config";
+import { toRegex, type Brief, type Pack, capOf } from "@tell/config";
 import { getDb, marketEvents, eventChecks, and, eq, gte } from "@tell/db";
 import { serperNews, companyFromHeadline, type NewsItem } from "@tell/watchers";
 import { EVENT_CHECK_FALLBACK_VERSION, type EventCheck, type EventNeed, type Stage } from "@tell/extract";
@@ -101,7 +101,7 @@ export async function runBrief(pack: Pack, b: Brief, opts: { now?: Date; searche
   }
   const stored = cands.length;
   // 2. narrow searches, each headline in the regions fact-checked
-  const key = process.env.SERPER_API_KEY, cap = Number(process.env.BRIEF_SEARCHES_PER_DAY ?? 40);
+  const key = process.env.SERPER_API_KEY, cap = capOf("BRIEF_SEARCHES_PER_DAY");
   const news = deps.news ?? (key ? serperNews({ apiKey: key, country: "in", timeRange: b.days > 31 ? "y" : "m" }) : null);
   const items = new Map<string, NewsItem>();
   let searches = 0;

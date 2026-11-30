@@ -1,4 +1,4 @@
-import { r2 } from "@tell/config";
+import { r2, capOf } from "@tell/config";
 import { getDb, usageDaily, sql } from "@tell/db";
 import { FREE_TIER_SERVICES } from "@tell/deliver";
 
@@ -15,25 +15,24 @@ const DAY = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", y
 export async function runUsageGuard(): Promise<UsageResult> {
   const db = getDb();
   const day = DAY();
-  const env = process.env;
   const readings: UsageReading[] = [];
   const add = (service: string, used: number, limit: number, unit: string) => readings.push({ service, used, limit, unit, pct: limit > 0 ? used / limit : 0 });
 
   const [size] = (await db.execute(sql`select pg_database_size(current_database())::bigint as b`)).rows as { b: string }[];
-  add(FREE_TIER_SERVICES.neonStorage, Number(size?.b ?? 0) / 1e9, Number(env.NEON_STORAGE_LIMIT_GB ?? 0.5), "GB");
+  add(FREE_TIER_SERVICES.neonStorage, Number(size?.b ?? 0) / 1e9, capOf("NEON_STORAGE_LIMIT_GB"), "GB");
 
   try {
     const objects = await r2().list("");
-    add(FREE_TIER_SERVICES.r2Storage, objects.reduce((a, o) => a + o.size, 0) / 1e9, Number(env.R2_STORAGE_LIMIT_GB ?? 10), "GB");
+    add(FREE_TIER_SERVICES.r2Storage, objects.reduce((a, o) => a + o.size, 0) / 1e9, capOf("R2_STORAGE_LIMIT_GB"), "GB");
   } catch { /* R2 not configured: skip */ }
 
   const [haiku] = (await db.execute(sql`select coalesce(sum(used), 0)::float as used from usage_daily where service = 'haiku' and day = ${day}`)).rows as { used: number }[];
-  add("haiku_usd_today", haiku?.used ?? 0, Number(env.HAIKU_DAILY_CAP_USD ?? 0.06), "USD");
+  add("haiku_usd_today", haiku?.used ?? 0, capOf("HAIKU_DAILY_CAP_USD"), "USD");
 
   const [exa] = (await db.execute(sql`select count(*)::int as n from people_searches where provider = 'exa' and searched_at >= date_trunc('month', now())`)).rows as { n: number }[];
   // funding-news company searches are counted per day in usage_daily (they have no account yet)
   const [exaFunding] = (await db.execute(sql`select coalesce(sum(used), 0)::int as n from usage_daily where service = 'exa_funding' and day >= date_trunc('month', now())::date`)).rows as { n: number }[];
-  add(FREE_TIER_SERVICES.exaSearches, (exa?.n ?? 0) + (exaFunding?.n ?? 0), Number(env.EXA_MONTHLY_SEARCHES ?? 1400), "searches");
+  add(FREE_TIER_SERVICES.exaSearches, (exa?.n ?? 0) + (exaFunding?.n ?? 0), capOf("EXA_MONTHLY_SEARCHES"), "searches");
 
   for (const r of readings.filter((x) => x.service !== "haiku_usd_today")) {
     await db.insert(usageDaily).values({ day, service: r.service, used: r.used, limit: r.limit })

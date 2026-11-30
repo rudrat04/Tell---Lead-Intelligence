@@ -1,4 +1,4 @@
-import { SOURCES, packSwitch, daysSince, type SourceDef, type SourceCap, type Serves } from "@tell/config";
+import { SOURCES, CAPS, packSwitch, daysSince, capInWorkflow, type SourceDef, type CapName, type CapDef, type Serves } from "@tell/config";
 
 /** What a cap's counter shows: used in its period (today, this month, all time) and, for daily caps, the limit the last
  *  run recorded (usage_daily.limit: the cap that run actually had, overrides included). */
@@ -46,22 +46,29 @@ export function formatSources(pack: unknown, used: Record<string, CapUse>, opts:
       lines.push(`  ${s.status.toUpperCase().padEnd(7)} ${s.id.padEnd(18)} ${s.label}`);
       const gated = s.run.legacyGated?.length && !opts.legacyOn ? " · skipped while LEGACY_LEADS is off" : "";
       lines.push(`          since ${s.since} · ${s.run.workflow ? `${s.run.workflow}: ` : ""}${s.run.command}${sw}${gated}`);
-      const caps = s.caps.map((c) => capText(c, c.usage ? used[c.usage] : undefined));
+      const caps = s.caps.map((c) => { const u = (CAPS[c] as CapDef).usage; return capText(c, u ? used[u] : undefined); });
       if (caps.length) lines.push(`          caps: ${caps.join(", ")}`);
       const flags = sourceFlags(s, pack, opts);
       if (flags.length) flagged++;
       for (const f of flags) lines.push(`          ⚠ ${f}`);
     }
   }
+  // caps no source owns (drafts, judge, research, free-tier limits): listed so every cap shows somewhere
+  const owned = new Set(list.flatMap((s) => s.caps));
+  const other = (Object.keys(CAPS) as CapName[]).filter((n) => !owned.has(n));
+  if (other.length && !opts.sources) {
+    lines.push("", "Other caps (config/src/caps.ts)");
+    for (let i = 0; i < other.length; i += 3) lines.push(`  ${other.slice(i, i + 3).map((n) => { const u = (CAPS[n] as CapDef).usage; return capText(n, u ? used[u] : undefined); }).join(", ")}`);
+  }
   lines.push("", `${flagged} source${flagged === 1 ? "" : "s"} flagged.`);
   return lines.join("\n");
 }
 
 /** "QEV_PER_DAY 30/90/day": used in the period / the limit in effect (the run's recorded limit, else the workflow's
- *  fallback, else the code default) (pure; exported for tests). */
-export function capText(c: SourceCap, u?: CapUse): string {
-  const limit = u?.limit ?? c.workflow ?? c.default;
-  return `${c.env} ${u ? `${round(u.used)}/` : ""}${round(limit)}${c.usd ? " USD" : ""}/${c.per}`;
+ *  fallback, else the default in caps.ts) (pure; exported for tests). */
+export function capText(name: CapName, u?: CapUse): string {
+  const c = CAPS[name] as CapDef, limit = u?.limit ?? capInWorkflow(name);
+  return `${name} ${u ? `${round(u.used)}/` : ""}${round(limit)}${c.usd ? " USD" : ""}/${c.per}`;
 }
 
 const round = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(3));

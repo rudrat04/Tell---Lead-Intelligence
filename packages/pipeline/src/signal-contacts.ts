@@ -1,4 +1,4 @@
-import { toRegex, type Pack } from "@tell/config";
+import { toRegex, type Pack, type UsageKey, capOf } from "@tell/config";
 import { exaPeopleSearch, brandfetchSearch, serperOrganic, prospeoFind, type PeopleSearch } from "@tell/watchers";
 import { pickSignalPeople, signalContactQuery, fullEntityName, topicWords, entityKey, worksAt, type SignalPerson } from "@tell/intel";
 import { getDb, signalContacts, inArray, eq } from "@tell/db";
@@ -82,7 +82,7 @@ export async function attachCustomerContacts<L extends { events: CustEv[]; prece
     for (const c of cs) { const k = entityKey(c.name); if (k.length >= 3 && !want.has(k)) want.set(k, { name: c.name, full: c.name, topic: e.need.what, words: topicWords(e.need.what, undefined) }); }
   }
   // (search off: the names still show)
-  const { found, searched } = cfg.enabled && want.size ? await peopleAt(want, pack, { now, deps: opts.deps, usageKey: CUSTOMER_USAGE, perRun: Number(process.env.CUSTOMER_CONTACTS_PER_RUN ?? 4), owners: false })
+  const { found, searched } = cfg.enabled && want.size ? await peopleAt(want, pack, { now, deps: opts.deps, usageKey: CUSTOMER_USAGE, perRun: capOf("CUSTOMER_CONTACTS_PER_RUN"), owners: false })
     : { found: new Map<string, SignalPerson[]>(), searched: 0 };
   let n = 0;
   for (const [l, cs] of plan) {
@@ -102,7 +102,7 @@ export interface PeopleWant { name: string; full: string; topic: string | null; 
  * at most `perRun` new searches a run and a day under `usageKey`. With `owners`, Haiku first names the department and
  * titles from the event (signal companies); without it the pack's titles and the need's topic are searched.
  */
-export async function peopleAt(want: Map<string, PeopleWant>, pack: Pack, opts: { now: Date; deps?: SignalContactDeps; usageKey: string; perRun: number; owners: boolean }): Promise<{ found: Map<string, SignalPerson[]>; owners: Map<string, SignalOwners | null>; searched: number }> {
+export async function peopleAt(want: Map<string, PeopleWant>, pack: Pack, opts: { now: Date; deps?: SignalContactDeps; usageKey: UsageKey; perRun: number; owners: boolean }): Promise<{ found: Map<string, SignalPerson[]>; owners: Map<string, SignalOwners | null>; searched: number }> {
   const cfg = pack.opportunities.signal_contacts, now = opts.now;
   const db = getDb();
   const found = new Map<string, SignalPerson[]>(), owners = new Map<string, SignalOwners | null>();
@@ -112,7 +112,7 @@ export async function peopleAt(want: Map<string, PeopleWant>, pack: Pack, opts: 
   }
   const usage = opts.deps?.usage ?? neonUsage();
   // who owns the purchase there (department, titles, place): Haiku, inside OWNERS_DAILY_CAP_USD
-  const cap = Number(process.env.OWNERS_DAILY_CAP_USD ?? 0.02);
+  const cap = capOf("OWNERS_DAILY_CAP_USD");
   let llm = opts.owners ? opts.deps?.llm : null;
   if (llm === undefined) { const left = cap - (await usage.spentToday(OWNERS_USAGE)); llm = process.env.ANTHROPIC_API_KEY && left > 0.001 ? new HaikuClient({ capUsd: left }) : null; }
   const search = opts.deps?.search === undefined ? (process.env.EXA_API_KEY ? exaPeopleSearch() : null) : opts.deps.search;

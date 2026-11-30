@@ -4,6 +4,7 @@ import { HaikuClient, checkAward, checkBidders, namesTender, type EventCheck, ty
 import { getDb, awardWatch, eventChecks, and, eq, sql } from "@tell/db";
 import { neonUsage, type UsageStore } from "./usage.js";
 import { GL } from "./precedents.js";
+import { capOf } from "@tell/config";
 
 /**
  * The award watch: every open public tender the fact-check finds (gov phase open, no winner yet) is watched until its
@@ -74,7 +75,7 @@ export async function runAwardWatch(opts: { now: Date; deps?: AwardWatchDeps }):
   }
   // the longest-unchecked first, so every tender gets its turn
   due.sort((a, b) => new Date(a.nextCheckAt).getTime() - new Date(b.nextCheckAt).getTime());
-  const perRun = Number(process.env.AWARD_CHECKS_PER_RUN ?? 4), perDay = Number(process.env.AWARD_PER_DAY ?? 8), capUsd = Number(process.env.AWARD_DAILY_CAP_USD ?? 0.02);
+  const perRun = capOf("AWARD_CHECKS_PER_RUN"), perDay = capOf("AWARD_PER_DAY"), capUsd = capOf("AWARD_DAILY_CAP_USD");
   let llm = opts.deps?.llm;
   if (llm === undefined) { const left = capUsd - (await usage.spentToday("haiku_award")); llm = process.env.ANTHROPIC_API_KEY && left > 0.001 ? new HaikuClient({ capUsd: left }) : null; }
   let news = opts.deps?.news;

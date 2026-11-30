@@ -4,6 +4,7 @@ import { emailAuthGap, siteHealthPoor, compileTools, toolsInCategories, type Spe
 import { getDb, accounts, jobBoards, snapshots, signals, and, eq, sql } from "@tell/db";
 import { applyPackIdentity } from "./scheduled.js";
 import { regionInScopeSql, industryCountsSql, WATCH_SIGNAL_TYPES } from "./scope.js";
+import { capOf } from "@tell/config";
 
 export interface InfraWatchResult {
   ct: { checked: number; baselines: number; failed: number };
@@ -55,7 +56,7 @@ export async function runInfraWatch(opts: { pack: Pack; now?: Date; ctPerRun?: n
 
   if (specs.marketing_subdomain) {
     // Cert Spotter reports a limit of 10 lookups with or without a free key: 9 per run unless CERTSPOTTER_PER_RUN says more
-    const cap = opts.ctPerRun ?? Number(process.env.CERTSPOTTER_PER_RUN ?? 9);
+    const cap = opts.ctPerRun ?? capOf("CERTSPOTTER_PER_RUN");
     let refusedInRow = 0;
     for (const a of await due("ct", cap)) {
       const subs = await fetchCtSubdomains(a.domain);
@@ -93,7 +94,7 @@ export async function runInfraWatch(opts: { pack: Pack; now?: Date; ctPerRun?: n
     if (!key) res.speed.skipped = "PAGESPEED_API_KEY not set";
     else {
       const rules = compileTools(pack.tools);
-      for (const a of await due("psi", opts.speedPerRun ?? Number(process.env.PAGESPEED_PER_RUN ?? 40))) {
+      for (const a of await due("psi", opts.speedPerRun ?? capOf("PAGESPEED_PER_RUN"))) {
         const r = await pageSpeed(`https://${a.domain}/`, key);
         if (!r) { res.speed.failed++; continue; }
         res.speed.checked++;

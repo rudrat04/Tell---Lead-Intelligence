@@ -1,4 +1,4 @@
-import { regionGroupFor, capabilitiesFor, type Pack } from "@tell/config";
+import { regionGroupFor, capabilitiesFor, type Pack, capOf } from "@tell/config";
 import { HaikuClient, judgeOpportunity, type LlmClient, type JudgeEvidence, type JudgeContext } from "@tell/extract";
 import { getDb, builtPlays, deliveries, labels, accounts, sql } from "@tell/db";
 import { neonUsage, type UsageStore } from "./usage.js";
@@ -55,7 +55,7 @@ export async function judgeAccounts(candidates: ScoreRunResult["judgeCandidates"
   // cap (JUDGE_DAILY_CAP_USD, usage_daily "haiku_judge"), so it never eats the gates' or drafts' budget
   let llm = opts.llm ?? null, haiku: HaikuClient | null = null;
   const usage = opts.usage ?? (opts.llm ? null : neonUsage());
-  const cap = Number(process.env.JUDGE_DAILY_CAP_USD ?? 0.05);
+  const cap = capOf("JUDGE_DAILY_CAP_USD");
   if (!llm) {
     if (!process.env.ANTHROPIC_API_KEY) return { ...res, skipped: "no ANTHROPIC_API_KEY" };
     const left = cap - (await usage!.spentToday("haiku_judge"));

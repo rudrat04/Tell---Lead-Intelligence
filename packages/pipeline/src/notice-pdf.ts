@@ -1,6 +1,7 @@
 import { serperOrganic, serperNews, readPdf, readArticle } from "@tell/watchers";
 import { parseDay, namesTender, type GovFacts } from "@tell/extract";
 import type { UsageStore } from "./usage.js";
+import { capOf } from "@tell/config";
 
 /**
  * The tender notice from the public body's own website, when the article links none. Only for checks that came back
@@ -70,7 +71,7 @@ export async function findNoticePdf(t: { body: string; region: string | null; go
   const search = deps.search === undefined ? (key ? (q: string, gl: string) => serperOrganic(key, q, gl) : null) : deps.search;
   const gl = GL[t.region ?? ""];
   if (!search || !gl || words(t.body).length < 2) return null;
-  const perDay = Number(process.env.AUTHORITY_PDF_PER_DAY ?? 8);
+  const perDay = capOf("AUTHORITY_PDF_PER_DAY");
   const want = { tenderId: t.gov.tender?.tenderId ?? null, quantity: t.gov.tender?.quantity ?? null, kind: t.gov.kind };
   const pdf = deps.pdf ?? readPdf, page = deps.page ?? readArticle;
   const hostOf = (u: string) => { try { return new URL(u).hostname; } catch { return ""; } };
@@ -134,7 +135,7 @@ export async function findSecondReport(t: { url: string; body: string; region: s
   const news = deps.news === undefined ? (key ? (q: string, gl: string) => serperNews({ apiKey: key, country: gl, timeRange: "m" })(q) : null) : deps.news;
   const gl = GL[t.region ?? ""], card = t.gov.tender;
   if (!news || !gl || !card || !(card.tenderId || card.quantity || card.bidDueDay)) return null;
-  const perDay = Number(process.env.SECOND_REPORT_PER_DAY ?? 8);
+  const perDay = capOf("SECOND_REPORT_PER_DAY");
   if ((await deps.usage.spentToday("serper_second_report")) >= perDay) return null;
   await deps.usage.addSpend("serper_second_report", 1, perDay);
   const items = await news(`${t.body} ${t.gov.kind} tender`, gl).catch(() => []);

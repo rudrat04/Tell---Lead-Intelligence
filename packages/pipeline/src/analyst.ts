@@ -9,6 +9,7 @@ import { proofSample } from "./sample-list.js";
 import { researchFor, marketPlay, playEvidence, briefText, type MarketPlay } from "./buyer-signals.js";
 import type { LookupMemo } from "./market-lookups.js";
 import type { ScoredAccount } from "./score.js";
+import { capOf } from "@tell/config";
 
 /** Evidence items the analyst sees per lead (strongest first). */
 export const ANALYST_MAX_EVIDENCE = 6;
@@ -67,7 +68,7 @@ export async function analyzeLeads(
   // "haiku_research"); once per company per 120 days. (Sonnet + web search reads their site better but costs ~15x:
   // set RESEARCH_MODEL=sonnet to use it.)
   let researcher: LlmClient & { spent: number } | null = null;
-  const rcap = Number(process.env.RESEARCH_DAILY_CAP_USD ?? 0.03);
+  const rcap = capOf("RESEARCH_DAILY_CAP_USD");
   if (pack.modules.modules.length && !opts.llm && process.env.ANTHROPIC_API_KEY) {
     const left = rcap - (await (opts.usage ?? neonUsage()).spentToday("haiku_research"));
     if (left > 0) researcher = process.env.RESEARCH_MODEL === "sonnet" ? new SonnetClient({ capUsd: left, effort: "medium", web: { searches: 3, fetches: 2 }, label: "research" }) : new HaikuClient({ capUsd: left });
@@ -114,8 +115,8 @@ export async function analyzeLeads(
   let llm = opts.llm;
   let writer: WriterClient | null = null, haikuWriter: HaikuClient | null = null;
   const usage = opts.usage ?? (opts.llm ? null : neonUsage());
-  const cap = opts.dailyCapUsd ?? Number(process.env.WRITER_DAILY_CAP_USD ?? 0.08);
-  const hwCap = Number(process.env.HAIKU_WRITER_DAILY_CAP_USD ?? 0.03);
+  const cap = opts.dailyCapUsd ?? capOf("WRITER_DAILY_CAP_USD");
+  const hwCap = capOf("HAIKU_WRITER_DAILY_CAP_USD");
   let sonnetLeft = 0;
   if (!llm) {
     if (!process.env.ANTHROPIC_API_KEY) return { ...res, skipped: "no ANTHROPIC_API_KEY" };
@@ -134,7 +135,7 @@ export async function analyzeLeads(
   // the reply check runs on Haiku (fractions of a cent per draft), within the Haiku daily cap
   let critic: HaikuClient | null = null;
   if (!opts.llm && process.env.ANTHROPIC_API_KEY) {
-    const hcap = Number(process.env.HAIKU_DAILY_CAP_USD ?? 0.06), left = hcap - (await (usage ?? neonUsage()).spentToday("haiku"));
+    const hcap = capOf("HAIKU_DAILY_CAP_USD"), left = hcap - (await (usage ?? neonUsage()).spentToday("haiku"));
     if (left > 0) critic = new HaikuClient({ capUsd: Math.min(left, 0.02) });
   }
   try {
@@ -177,7 +178,7 @@ export async function analyzeLeads(
   } finally {
     if (writer) { res.spentUsd = writer.spent; await usage?.addSpend(WRITER_USAGE, writer.spent, cap); }
     if (haikuWriter && haikuWriter.spent > 0) { res.spentUsd += haikuWriter.spent; await usage?.addSpend("haiku_writer", haikuWriter.spent, hwCap); }
-    if (critic && critic.spent > 0) await usage?.addSpend("haiku", critic.spent, Number(process.env.HAIKU_DAILY_CAP_USD ?? 0.06));
+    if (critic && critic.spent > 0) await usage?.addSpend("haiku", critic.spent, capOf("HAIKU_DAILY_CAP_USD"));
   }
   return res;
 }

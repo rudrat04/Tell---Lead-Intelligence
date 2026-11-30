@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { inScope, type Pack, type OpportunityDef } from "@tell/config";
+import { inScope, type Pack, type OpportunityDef, capOf } from "@tell/config";
 import { getDb, marketEvents, companySeeds, and, eq, inArray, sql } from "@tell/db";
 import { mpcbMinutes, readMinutes, consentItems, plantConsents, renewalConsents, isSourceEnabled, type ConsentItem, type MinutesLink } from "@tell/watchers";
 
@@ -99,7 +99,7 @@ export async function runConsentMinutes(pack: Pack, opts: { now?: Date; write?: 
   const db = getDb();
   const seen = new Set((await db.select({ id: companySeeds.sourceId }).from(companySeeds)
     .where(and(eq(companySeeds.source, SEEN), inArray(companySeeds.sourceId, links.map((l) => hashUrl(l.url)))))).map((r) => r.id));
-  const due = minutesDue(links, new Set(links.filter((l) => seen.has(hashUrl(l.url))).map((l) => l.url)), now, Number(process.env.CONSENT_MINUTES_PER_RUN ?? 2));
+  const due = minutesDue(links, new Set(links.filter((l) => seen.has(hashUrl(l.url))).map((l) => l.url)), now, capOf("CONSENT_MINUTES_PER_RUN"));
   const out = { ...none };
   for (const m of due) {
     const pdf = await (opts.deps?.read ?? readMinutes)(m.url).catch(() => null);

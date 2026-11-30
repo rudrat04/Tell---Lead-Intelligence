@@ -8,6 +8,7 @@ import { getDb, accounts, jobBoards, jobs, snapshots, signals, and, eq, inArray,
 import { applyPackIdentity } from "./scheduled.js";
 import { regionInScopeSql, industryCountsSql, WATCH_SIGNAL_TYPES } from "./scope.js";
 import { saveYcFounders } from "./contacts.js";
+import { capOf } from "@tell/config";
 
 /**
  * Weekly account watch (plan 5b/5c): non-hiring signals for every tracked account.
@@ -113,7 +114,7 @@ export async function runAccountWatch(opts: { pack: Pack; limit?: number; now?: 
   // Lane 1: YC pages (one host, one at a time via politeGet)
   // YC throttled a daily 1,060-page run (~270 in); weekly, 1,060 went through: a safety cap of `maxYcPages` per run, a different slice each
   // week, so every YC account is still visited every few weeks
-  const ycList = rotatingSlice(list.filter((a) => a.ycSlug).sort((x, y) => x.id.localeCompare(y.id)), opts.maxYcPages ?? Number(process.env.MAX_YC_PAGES ?? 1200), Math.floor(now.getTime() / (7 * 86_400_000)));
+  const ycList = rotatingSlice(list.filter((a) => a.ycSlug).sort((x, y) => x.id.localeCompare(y.id)), opts.maxYcPages ?? capOf("MAX_YC_PAGES"), Math.floor(now.getTime() / (7 * 86_400_000)));
   const ycLane = async () => {
     for (const a of ycList) {
       try {

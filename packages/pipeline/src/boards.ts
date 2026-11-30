@@ -1,4 +1,4 @@
-import { toRegex, type Pack } from "@tell/config";
+import { toRegex, type Pack, capOf } from "@tell/config";
 import {
   fetchYcCompanies, fetchYcJobs, fetchBoardPostings, findBoardLinks, robotsAllows,
   userAgent, type YcCompany, type JobPosting, type Ats,
@@ -172,7 +172,7 @@ export async function runBoardCheck(opts: { pack: Pack; maxBoards?: number; maxY
     .orderBy(sql`${jobBoards.lastCheckedAt} asc nulls first`).limit(opts.maxBoards ?? 3000);
   // YC job pages are one host that throttles long runs: the least recently checked `maxYcBoards` per day (each YC
   // board every few days); ATS APIs (Greenhouse, Lever, Ashby, Keka, Workable...) are all checked daily
-  const ycCap = opts.maxYcBoards ?? Number(process.env.MAX_YC_BOARDS ?? 300);
+  const ycCap = opts.maxYcBoards ?? capOf("MAX_YC_BOARDS");
   let yc = 0;
   boards = boards.filter((b) => b.source !== "yc" || yc++ < ycCap);
 

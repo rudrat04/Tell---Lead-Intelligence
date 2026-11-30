@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { inScope, type Pack } from "@tell/config";
+import { inScope, type Pack, capOf } from "@tell/config";
 import { getDb, marketEvents, companySeeds, and, eq, inArray, sql } from "@tell/db";
 import { kspcbListing, kspcbPdf, isSourceEnabled, companyKey, type KspcbMinutes } from "@tell/watchers";
 import { HaikuClient, readScannedConsents, type ScannedConsent, type ScannedMinutes } from "@tell/extract";
@@ -41,7 +41,7 @@ export async function runKspcb(pack: Pack, opts: { now?: Date; write?: boolean; 
   if (!cfg?.enabled) return { status: "skipped", reason: "feeds.kspcb off", ...none };
   if (!isSourceEnabled("kspcb_consents")) return { status: "skipped", reason: "off in policy.ts", ...none };
   if (!inScope(pack.meta.regions, ["India"])) return { status: "skipped", reason: "India is not a working region", ...none };
-  const usage = opts.deps?.usage ?? neonUsage(), capUsd = Number(process.env.KSPCB_DAILY_CAP_USD ?? 0.05);
+  const usage = opts.deps?.usage ?? neonUsage(), capUsd = capOf("KSPCB_DAILY_CAP_USD");
   const left = capUsd - (await usage.spentToday("haiku_kspcb"));
   if (!opts.deps?.read && (!process.env.ANTHROPIC_API_KEY || left <= 0.005)) return { status: "skipped", reason: "no Haiku budget or key", ...none };
   const llm = opts.deps?.read ? null : new HaikuClient({ capUsd: left });

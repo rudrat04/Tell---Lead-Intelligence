@@ -1,4 +1,4 @@
-import { toRegex, type Pack, type OpportunityDef, type Roster } from "@tell/config";
+import { toRegex, type Pack, type OpportunityDef, type Roster, capOf } from "@tell/config";
 import { readArticle, readPdf } from "@tell/watchers";
 import { HaikuClient, checkEvent, stageRank, needsFor, pickNeed, tradeTerms, bidClosed, EVENT_CHECK_VERSION, EVENT_CHECK_FALLBACK_VERSION, type EventCheck, type GovFacts, type EventNeed, type LlmClient, type Stage, type IndustryRef } from "@tell/extract";
 import { getDb, eventChecks, awardWatch, inArray, and, eq, gte } from "@tell/db";
@@ -49,7 +49,7 @@ export async function eventChecksFor(evs: EventToCheck[], pack: Pack, opts: { no
   for (let i = 0; i < urls.length; i += 500) for (const r of await db.select().from(eventChecks).where(and(inArray(eventChecks.url, urls.slice(i, i + 500)), gte(eventChecks.version, EVENT_CHECK_FALLBACK_VERSION)))) {
     (r.version >= EVENT_CHECK_VERSION ? checks : stale).set(r.url, fromRow(r));
   }
-  const cap = Number(process.env.EVENT_DAILY_CAP_USD ?? 0.05), perRun = Number(process.env.EVENT_CHECKS_PER_RUN ?? 40);
+  const cap = capOf("EVENT_DAILY_CAP_USD"), perRun = capOf("EVENT_CHECKS_PER_RUN");
   let llm: (LlmClient & { spent?: number }) | null | undefined = opts.deps?.llm;
   if (llm === undefined) {
     const left = cap - (await usage.spentToday("haiku_event"));
@@ -58,8 +58,8 @@ export async function eventChecksFor(evs: EventToCheck[], pack: Pack, opts: { no
   // an event whose URL is the notice PDF itself is read as one
   const read = opts.deps?.read ?? ((u: string) => (/\.pdf(\?|$)/i.test(u) ? readPdf(u) : readArticle(u)));
   const pdf = opts.deps?.readPdf === undefined ? readPdf : opts.deps.readPdf;
-  let pdfsLeft = Number(process.env.PDF_PER_RUN ?? 10), authorityLeft = Number(process.env.AUTHORITY_PDF_PER_RUN ?? 5);
-  let secondLeft = Number(process.env.SECOND_REPORT_PER_RUN ?? 5);
+  let pdfsLeft = capOf("PDF_PER_RUN"), authorityLeft = capOf("AUTHORITY_PDF_PER_RUN");
+  let secondLeft = capOf("SECOND_REPORT_PER_RUN");
   const second = opts.deps?.second === undefined ? (t: { url: string; body: string; region: string | null; gov: GovFacts }) => findSecondReport(t, { usage }) : opts.deps.second;
   const notice = opts.deps?.notice === undefined ? (t: { body: string; region: string | null; gov: GovFacts }) => findNoticePdf(t, opts.now, { usage }) : opts.deps.notice;
   const industries = industriesOf(pack), groups = groupsOf(pack);

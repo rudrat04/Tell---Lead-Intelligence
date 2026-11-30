@@ -4,6 +4,7 @@ import { exaCompanySearch, diffbotOrganizations, type CompanyHit } from "@tell/w
 import { HaikuClient, type LlmClient } from "@tell/extract";
 import { getDb, accounts, peopleSearches, and, eq, inArray, sql } from "@tell/db";
 import { neonUsage, type UsageStore } from "./usage.js";
+import { capOf } from "@tell/config";
 
 /**
  * Company size, segment and what the company does (description) for pool accounts missing any of them: one Exa company
@@ -76,7 +77,7 @@ export async function fillCompanyFacts(
   // Diffbot by the company's own domain first (one organisation, 25 credits, within DIFFBOT_FACTS_PER_DAY, usage_daily "diffbot_facts"): size, country and
   // description in one answer; Exa only when Diffbot has nothing
   const byDomain = opts.search ? null : process.env.DIFFBOT_TOKEN ? (d: string) => diffbotOrganizations({ domain: d }, 1) : null;
-  const diffbotCap = Number(process.env.DIFFBOT_FACTS_PER_DAY ?? 6);
+  const diffbotCap = capOf("DIFFBOT_FACTS_PER_DAY");
   if (!search && !byDomain) return { ...res, skipped: "no EXA_API_KEY or DIFFBOT_TOKEN" };
   const write = opts.write !== false;
   const db = getDb();
@@ -95,13 +96,13 @@ export async function fillCompanyFacts(
   let llm = opts.llm ?? null, haiku: HaikuClient | null = null;
   const usage = opts.usage ?? neonUsage();
   if (wantSegments && opts.llm === undefined && process.env.ANTHROPIC_API_KEY) {
-    const cap = opts.dailyCapUsd ?? Number(process.env.HAIKU_DAILY_CAP_USD ?? 0.06);
+    const cap = opts.dailyCapUsd ?? capOf("HAIKU_DAILY_CAP_USD");
     const left = cap - (await usage.spentToday("haiku"));
     if (left > 0) llm = haiku = new HaikuClient({ capUsd: left });
   }
   const system = wantSegments ? segmentPrompt(pack) : "";
 
-  let budget = opts.max ?? Number(process.env.EXA_COMPANY_PER_RUN ?? 3);
+  let budget = opts.max ?? capOf("EXA_COMPANY_PER_RUN");
   try {
     for (const a of rows) {
       if (recent.has(a.id) || budget-- <= 0) continue;
@@ -130,7 +131,7 @@ export async function fillCompanyFacts(
       }
     }
   } finally {
-    if (haiku && haiku.spent > 0) await usage.addSpend("haiku", haiku.spent, opts.dailyCapUsd ?? Number(process.env.HAIKU_DAILY_CAP_USD ?? 0.06));
+    if (haiku && haiku.spent > 0) await usage.addSpend("haiku", haiku.spent, opts.dailyCapUsd ?? capOf("HAIKU_DAILY_CAP_USD"));
   }
   return res;
 }

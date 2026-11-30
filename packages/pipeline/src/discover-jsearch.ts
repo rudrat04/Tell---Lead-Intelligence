@@ -1,3 +1,4 @@
+import type { UsageKey } from "@tell/config";
 import type { Pack } from "@tell/config";
 import { searchJSearch, findBoardLinks, fetchBoardPostings, type JSearchJob, type JSearchQuery } from "@tell/watchers";
 import { passesHardFilters, regionFromPostings, regionInScope, looksLikeStaffing, classifyJob, compileRoles, type JobClass } from "@tell/intel";
@@ -97,7 +98,7 @@ export async function monthUsed(service: string, now: Date): Promise<number> {
   return Number(r?.used ?? 0);
 }
 
-export async function countRequest(service: string, limit: number, now: Date) {
+export async function countRequest(service: UsageKey, limit: number, now: Date) {
   await getDb().insert(usageDaily).values({ day: istDay(now), service, used: 1, limit })
     .onConflictDoUpdate({ target: [usageDaily.day, usageDaily.service], set: { used: sql`${usageDaily.used} + 1`, limit } });
 }

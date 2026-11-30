@@ -6,3 +6,4 @@ export * from "./wiring.js";
 export * from "./net.js";
 export * from "./brief.js";
 export * from "./sources-registry.js";
+export * from "./caps.js";
