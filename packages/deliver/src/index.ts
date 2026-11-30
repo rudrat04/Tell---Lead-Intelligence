@@ -13,3 +13,4 @@ export * from "./alerts.js";
 export * from "./telegram.js";
 export * from "./opportunities.js";
 export * from "./tender-mail.js";
+export * from "./alert-mail.js";

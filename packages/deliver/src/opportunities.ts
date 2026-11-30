@@ -1,5 +1,5 @@
 import type { Pack } from "@tell/config";
-import { collectOpportunities, rankOpportunityLeads, reachText, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, pendingAwards, markAwardNotified, peopleAt, withTenderImports, withConsentEvents, runConsentMinutes, type OppLead, type OppRunStats, type PendingAward } from "@tell/pipeline";
+import { collectOpportunities, rankOpportunityLeads, reachText, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, pendingAwards, markAwardNotified, peopleAt, withTenderImports, withConsentEvents, runConsentMinutes, withCodeFeeds, runFdaLetters, runCpppTenders, type OppLead, type OppRunStats, type PendingAward } from "@tell/pipeline";
 import { entityKey } from "@tell/intel";
 import { WriterClient, HaikuClient, writerEffort, writeOpportunityDraft, type OppDraftInput, type LlmClient, type GovFacts, type Precedent } from "@tell/extract";
 import { firstName, type Contact } from "@tell/people";
@@ -8,6 +8,7 @@ import { getDb, deliveries, runs, eq, and, inArray, sql } from "@tell/db";
 import { assignDeliveryIds, enrichLink, enrichSignalLink, draftLink, fetchDraftRequests, ackDraftRequests } from "./label-links.js";
 import type { SignalPerson } from "@tell/intel";
 import { runTenderMail } from "./tender-mail.js";
+import { runAlertMail } from "./alert-mail.js";
 import { emailCells, fillColumnById, ensureLeadHeaders, type OppRow } from "./sheets.js";
 import { appendPendingLeads } from "./sheet-sync.js";
 import { sendTelegram, telegramConfigured, tgEsc, type TgMessage } from "./telegram.js";
@@ -453,7 +454,8 @@ async function awardNotices(pack: Pack, now: Date, real: boolean): Promise<{ msg
 
 export interface OppDigestResult extends Partial<OppRunStats> { status: "sent" | "dry" | "skipped" | "empty"; reason?: string; telegram?: number; sheetRows?: number; leads: number; shown?: OppLead[]; awardsSent?: number;
   tenderMail?: { mails: number; tenders: number } | { skipped: string };
-  consents?: { minutes: number; rows: number; events: number; failed: number } | { skipped: string } }
+  consents?: { minutes: number; rows: number; events: number; failed: number } | { skipped: string };
+  feeds?: { alerts: { mails: number; items: number } | { skipped: string }; fda: { listed: number; opened: number; kept: number } | { skipped: string }; cppp: { listed: number; kept: number } | { skipped: string } } }
 
 export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean; test?: boolean; skipCollect?: boolean; only?: "roster" | "events" | "match"; force?: boolean; again?: boolean }): Promise<OppDigestResult> {
   const { pack } = opts;
@@ -468,12 +470,22 @@ export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean;
   const tenderMail = !opts.skipCollect && (!opts.only || opts.only === "events") ? await runTenderMail(pack, { now }).catch(() => null) : null;
   // and the pollution board's newly posted consent minutes (pipeline/consent-minutes.ts): each plant consent is a signal
   const consentRun = !opts.skipCollect && (!opts.only || opts.only === "events") ? await runConsentMinutes(pack, { now }).catch(() => null) : null;
+  // and the free feeds (pipeline/feeds.ts): your alert emails, USFDA warning letters, CPPP tenders on GeM
+  const collecting = !opts.skipCollect && (!opts.only || opts.only === "events");
+  const feedRuns = collecting ? {
+    alerts: await runAlertMail(pack, { now }).catch(() => null), fda: await runFdaLetters(pack, { now }).catch(() => null), cppp: await runCpppTenders(pack, { now }).catch(() => null),
+  } : null;
+  const feeds = feedRuns ? {
+    alerts: feedRuns.alerts?.status === "ok" ? { mails: feedRuns.alerts.mails, items: feedRuns.alerts.items } : { skipped: feedRuns.alerts?.reason ?? "failed" },
+    fda: feedRuns.fda?.status === "ok" ? { listed: feedRuns.fda.listed, opened: feedRuns.fda.opened, kept: feedRuns.fda.kept } : { skipped: feedRuns.fda?.reason ?? "failed" },
+    cppp: feedRuns.cppp?.status === "ok" ? { listed: feedRuns.cppp.listed, kept: feedRuns.cppp.kept } : { skipped: feedRuns.cppp?.reason ?? "failed" },
+  } : undefined;
   const consents = consentRun ? (consentRun.status === "ok" ? { minutes: consentRun.minutes, rows: consentRun.rows, events: consentRun.events, failed: consentRun.failed } : { skipped: consentRun.reason ?? "" }) : undefined;
   // (the collection hands back the pack with today's trades in it; never spread into the counts: CI logs are public)
-  const { pack: withT, ...collected } = opts.skipCollect ? { pack: withTrades(withConsentEvents(withTenderImports(pack)), await activeTrades(pack, now)) } : await collectOpportunities(pack, { now, only: opts.only, force: opts.force });
-  if (opts.only) return { status: "dry", ...collected, leads: 0, ...(tenderMail?.status === "ok" ? { tenderMail: { mails: tenderMail.mails, tenders: tenderMail.tenders } } : {}), ...(consents ? { consents } : {}) };
+  const { pack: withT, ...collected } = opts.skipCollect ? { pack: withTrades(withCodeFeeds(pack), await activeTrades(pack, now)) } : await collectOpportunities(pack, { now, only: opts.only, force: opts.force });
+  if (opts.only) return { status: "dry", ...collected, leads: 0, ...(tenderMail?.status === "ok" ? { tenderMail: { mails: tenderMail.mails, tenders: tenderMail.tenders } } : {}), ...(consents ? { consents } : {}), ...(feeds ? { feeds } : {}) };
   const ranked = await rankOpportunityLeads(withT, { now, write: !opts.dryRun });
-  const base = { ...collected, ...ranked.stats, leads: ranked.leads.length, ...(tenderMail ? { tenderMail: tenderMail.status === "ok" ? { mails: tenderMail.mails, tenders: tenderMail.tenders } : { skipped: tenderMail.reason ?? "" } } : {}), ...(consents ? { consents } : {}) };
+  const base = { ...collected, ...ranked.stats, leads: ranked.leads.length, ...(tenderMail ? { tenderMail: tenderMail.status === "ok" ? { mails: tenderMail.mails, tenders: tenderMail.tenders } : { skipped: tenderMail.reason ?? "" } } : {}), ...(consents ? { consents } : {}), ...(feeds ? { feeds } : {}) };
   if (opts.dryRun) return { status: "dry", ...base, shown: ranked.leads };
   // tenders you were sent that have since been awarded: the winner is the customer now
   const awards = pack.delivery.channels.includes("telegram") && telegramConfigured() ? await awardNotices(pack, now, real).catch(() => null) : null;

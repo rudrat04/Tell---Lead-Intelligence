@@ -29,8 +29,7 @@ import { eventChecksFor, gateEvent, type EventCheckDeps, type EventToCheck, type
 import type { EventCheck, SignalOwners, LeadExplain, GovFacts, Precedent } from "@tell/extract";
 import { precedentsFor, precedentsForEvent, type PrecedentDeps } from "./precedents.js";
 import { watchTenders, tendersToWatch, runAwardWatch, type AwardWatchDeps } from "./award-watch.js";
-import { withTenderImports } from "./tender-import.js";
-import { withConsentEvents } from "./consent-minutes.js";
+import { withCodeFeeds } from "./feeds.js";
 import { explainLead } from "@tell/extract";
 import { eventChecks, gte } from "@tell/db";
 import { tradeId, isTrade, tradesFrom, upsertTrades, activeTrades, withTrades, supplierBlocked } from "./trades.js";
@@ -1034,7 +1033,7 @@ async function liveGeneralEvents(pack: Pack, now: Date): Promise<{ url: string; 
 export async function collectOpportunities(pack00: Pack, opts: { now?: Date; fetch?: Fetch; only?: "roster" | "events" | "match"; force?: boolean; events?: EventCheckDeps; awards?: AwardWatchDeps } = {}): Promise<Pick<OppRunStats, "rosters" | "events" | "matches" | "trades" | "awards"> & { pack: Pack }> {
   // (your imported tenders and the pollution boards' consents are opportunities of their own: pipeline/tender-import.ts,
   // pipeline/consent-minutes.ts)
-  const pack0 = withConsentEvents(withTenderImports(pack00));
+  const pack0 = withCodeFeeds(pack00);
   const now = opts.now ?? new Date(), cfg0 = pack0.opportunities, scope = pack0.meta.regions;
   const out: Pick<OppRunStats, "rosters" | "events" | "matches" | "trades" | "awards"> = { rosters: {}, events: {}, matches: 0 };
   const refresh = async (p: Pack, rosters: [string, Roster][]) => {

@@ -108,12 +108,18 @@ export function tenderFrom(fields: Partial<Record<Field, string>>, now: Date): T
 }
 
 /** Store tenders as events of the import opportunity (re-storing the same tender updates it). */
-export async function storeTenders(tenders: TenderRow[], opts: { region: string; now?: Date; via?: "export" | "email" }): Promise<number> {
-  const now = opts.now ?? new Date(), db = getDb(), email = opts.via === "email";
+const VIA = {
+  export: { quote: "your tender export", source: undefined, tag: "import" },
+  email: { quote: "your tender alert", source: "a tender alert email the operator subscribed to", tag: "email" },
+  cppp: { quote: "CPPP via GeM", source: "the Central Public Procurement Portal, as republished on gem.gov.in/cppp", tag: "cppp" },
+} as const;
+
+export async function storeTenders(tenders: TenderRow[], opts: { region: string; now?: Date; via?: keyof typeof VIA }): Promise<number> {
+  const now = opts.now ?? new Date(), db = getDb(), via = VIA[opts.via ?? "export"];
   for (const t of tenders) {
-    const quote = `${t.title.slice(0, 200)}${t.org ? ` · ${t.org.slice(0, 120)}` : ""} (${email ? "your tender alert" : "your tender export"})`;
+    const quote = `${t.title.slice(0, 200)}${t.org ? ` · ${t.org.slice(0, 120)}` : ""} (${via.quote})`;
     const at = t.publishedDay ? new Date(`${t.publishedDay}T00:00:00Z`) : now;
-    const facts = { region: opts.region, text: tenderText(t, opts.region, email ? "a tender alert email the operator subscribed to" : undefined), source: email ? "email" : "import", bidEnd: t.bidEndDay };
+    const facts = { region: opts.region, text: tenderText(t, opts.region, via.source), source: via.tag, bidEnd: t.bidEndDay };
     await db.insert(marketEvents).values({ opportunity: TENDER_IMPORT_OPP, key: t.key, entityName: t.org || "?", entityKey: t.org ? t.org.toLowerCase().replace(/[^a-z0-9]+/g, "") : null, owner: t.org || null,
       quote, url: t.url ?? `import:tender:${t.key.slice(7)}`, eventDate: at > now ? now : at, facts, firstSeenAt: now, lastSeenAt: now })
       .onConflictDoUpdate({ target: [marketEvents.opportunity, marketEvents.key], set: { lastSeenAt: now, quote: sql`excluded.quote`, facts: sql`excluded.facts` } });

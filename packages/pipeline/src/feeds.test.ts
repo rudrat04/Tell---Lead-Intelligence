@@ -1,0 +1,42 @@
+import { describe, it, expect } from "vitest";
+import type { Pack } from "@tell/config";
+import { alertEvents, letterEvent, letterText, cpppToTenders, withCodeFeeds, ALERT_OPP, FDA_OPP } from "./feeds.js";
+
+const NOW = new Date("2026-12-01T00:00:00Z");
+
+describe("free feeds", () => {
+  it("adds only the feeds that are on, with every field the ranking reads", () => {
+    const base = { opportunities: { opportunities: {}, feeds: { alert_mail: { enabled: true, per_run: 20, max_age_days: 45 }, fda_letters: { enabled: false, per_run: 4, max_age_days: 90 }, cppp: { enabled: true, pages: 5 } } } } as unknown as Pack;
+    const ops = withCodeFeeds(base).opportunities.opportunities;
+    expect(Object.keys(ops).sort()).toEqual([ALERT_OPP, "import_tenders", "public_consents"].sort());
+    expect(ops[ALERT_OPP]).toMatchObject({ kind: "signals", types: [], allow_entity_industries: [], beneficiary_regions: [], verify: true, max_age_days: 45 });
+    expect(ops[FDA_OPP]).toBeUndefined();
+  });
+  it("alert items: news is checked against its article, a listing against the alert's own lines; old and repeated items go", () => {
+    const evs = alertEvents([
+      { kind: "news", title: "Contoso Steel sets up 40-acre plant in Chakan", url: "https://news.example/a", org: null, lines: ["The plant will..."], at: new Date("2026-11-29T00:00:00Z") },
+      { kind: "news", title: "Contoso Steel sets up 40-acre plant in Chakan", url: "https://news.example/a", org: null, lines: [], at: NOW },
+      { kind: "listing", title: "Plant Head - upcoming greenfield unit", url: "https://jobs.example/1", org: "Fabrikam Foods", lines: ["Location: Sanand"], at: NOW },
+      { kind: "news", title: "Northwind opens a new warehouse in Bhiwandi", url: "https://news.example/old", org: null, lines: [], at: new Date("2026-08-01T00:00:00Z") },
+    ], "India", 45, NOW, "Google Alerts");
+    expect(evs.map((e) => [e.entityName, e.url])).toEqual([["Contoso Steel", "https://news.example/a"], ["Fabrikam Foods", "https://jobs.example/1"]]);
+    expect(evs[0]!.facts).toEqual({ region: "India", source: "alert_mail", via: "Google Alerts" });
+    expect((evs[1]!.facts as { text: string }).text).toBe("Fabrikam Foods: Plant Head - upcoming greenfield unit\nLocation: Sanand\nCountry: India\nSource: Google Alerts, an alert email the operator subscribed to.");
+  });
+  it("a warning letter becomes an event whose text is the letter as published", () => {
+    const row = { posted: "2026-11-24", issued: "2026-11-18", company: "Contoso Pharma Limited", office: "CDER", subject: "CGMP/Finished Pharmaceuticals/Adulterated", url: "https://fda.example/l/1" };
+    const l = { company: "Contoso Pharma Limited", recipient: "Dr. Ada Example", recipientTitle: "CEO", address: ["Plot 12", "Gujarat", "India"], country: "India", issued: "2026-11-18", product: "Drugs", text: "WARNING LETTER\nViolations were observed." };
+    const e = letterEvent(row, l, NOW);
+    expect(e).toMatchObject({ opportunity: FDA_OPP, key: row.url, entityName: "Contoso Pharma Limited", owner: "US FDA", eventDate: new Date("2026-11-18T00:00:00Z") });
+    expect(letterText(row, l)).toMatch(/^The US FDA issued a warning letter to Contoso Pharma Limited on 18 Nov 2026[\s\S]*Country: India\nLetter, as published:\nWARNING LETTER\nViolations were observed\.\nSource: fda\.gov/);
+  });
+  it("CPPP rows are kept by your trades' words, with the tender id from the reference", () => {
+    const rows = [
+      { closing: "2026-12-20", opening: null, published: "2026-11-25", title: "Construction of 33 kV substation", ref: "NW/2026/16/2026_NWPC_1_1", org: "Northwind Power", url: "https://etenders.example/1" },
+      { closing: "2026-12-20", opening: null, published: "2026-11-25", title: "Hiring of taxis for staff", ref: "X/2026_TX_2_1", org: "Fabrikam Board", url: null },
+      { closing: "2026-09-01", opening: null, published: "2026-08-01", title: "Supply of transformer oil for substation", ref: "Y/2026_OLD_3_1", org: "Old Body", url: null },
+    ];
+    const t = cpppToTenders(rows, { must: "(?i)substation|transformer" }, NOW);
+    expect(t.map((x) => [x.fields.id, x.title, x.bidEndDay])).toEqual([["2026_NWPC_1_1", "Construction of 33 kV substation", "2026-12-20"]]);
+  });
+});

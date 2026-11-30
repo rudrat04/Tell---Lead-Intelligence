@@ -991,6 +991,32 @@ export const OpportunitiesSchema = z.object({
    *  lead and never a trade (a business line the operator doesn't sell to: staffing for a plant hiring drive) */
   exclude_supplier_industries: z.array(z.string()).default([]),
   exclude_supplier: pattern.optional(),
+  /** free feeds added in code as signals collectors with no roster (pipeline/feeds.ts): their events reach the
+   *  businesses that sell what each one needs, like news. All off unless turned on here. */
+  feeds: z.object({
+    /** alert emails you subscribed to (Google Alerts, LinkedIn / Naukri job alerts...), read from the sending mailbox */
+    alert_mail: z.object({
+      enabled: z.boolean().default(false),
+      /** Gmail search; default = Google Alerts and job alerts of the last 4 days, never your own mail */
+      query: z.string().optional(),
+      per_run: z.number().int().min(0).max(100).default(20),
+      max_age_days: z.number().int().min(1).max(365).default(45),
+    }).default({ enabled: false, per_run: 20, max_age_days: 45 }),
+    /** US FDA warning letters to drug sites in the working regions (fda.gov, 30 s between requests) */
+    fda_letters: z.object({
+      enabled: z.boolean().default(false),
+      /** letter pages opened a run */
+      per_run: z.number().int().min(0).max(20).default(4),
+      max_age_days: z.number().int().min(1).max(365).default(90),
+    }).default({ enabled: false, pages: 2, per_run: 4, max_age_days: 90 }),
+    /** CPPP tenders as GeM republishes them (gem.gov.in/cppp), kept when the title or body matches `must` */
+    cppp: z.object({
+      enabled: z.boolean().default(false),
+      pages: z.number().int().min(1).max(50).default(5),
+      must: pattern.optional(),
+      exclude: pattern.optional(),
+    }).default({ enabled: false, pages: 5 }),
+  }).default({ alert_mail: { enabled: false, per_run: 20, max_age_days: 45 }, fda_letters: { enabled: false, per_run: 4, max_age_days: 90 }, cppp: { enabled: false, pages: 5 } }),
   /** trades (pipeline/trades.ts): a verified need no roster covers becomes its own supplier search ("beverage filling
    *  line maker in India"), so any business that benefits can be found, not only the rosters' members */
   trades: z.object({
@@ -1115,6 +1141,7 @@ export const PackSchema = z.object({
   capabilities: CapabilitiesSchema.default({ capabilities: [] }),
   modules: ModulesSchema.default({ modules: [] }),
   opportunities: OpportunitiesSchema.default({ enabled: false, window_days: 60, max_leads: 10, min_score: 0, pool_multiplier: 2, redeliver_after_days: 30, max_people_searches: 20, max_per_opportunity: 2, news_per_day: 10, search_per_day: 8, places_per_day: 10, min_stage: "early", exclude_entity_industries: [], exclude_supplier_industries: [],
+    feeds: { alert_mail: { enabled: false, per_run: 20, max_age_days: 45 }, fda_letters: { enabled: false, per_run: 4, max_age_days: 90 }, cppp: { enabled: false, pages: 5 } },
     trades: { enabled: true, buyers: ["Founder / CEO", "Head of Sales"], results_per_query: 10, refresh_days: 30, max_age_days: 45, per_run: 10 },
     signal_contacts: { enabled: true, titles: SIGNAL_CONTACT_TITLES, patterns: SIGNAL_CONTACT_PATTERNS, per_run: 5, refresh_days: 30 }, rosters: {}, opportunities: {} }),
 }).superRefine((p, ctx) => {

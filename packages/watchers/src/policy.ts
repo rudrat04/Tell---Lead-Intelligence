@@ -129,6 +129,17 @@ export const SOURCE_POLICY: Record<string, SourcePolicy> = {
   // Authorization-Key) requested through an OII Unified Logon account, which only the operator can create. Off until
   // then; robots Crawl-delay 10, /content/ and /oii/firmprofile.htm disallowed.
   fda_data_dashboard: { enabled: false, allowedMappings: [], note: "API needs an FDA-issued key (operator's account); not built" },
+  // Free feeds checked Dec 1 2026: FDA warning letters (fda.gov website policies: public domain, "may be republished
+  // ... used freely"; robots.txt allows the listing and letter pages, Crawl-Delay 30, kept). CPPP tenders as GeM
+  // republishes them (gem.gov.in/cppp: robots.txt allows; GeM's terms page renders in JavaScript and CPPP's copyright
+  // page was not found, so only tender facts are kept: title, reference, body, dates, the tender's own link; no
+  // documents). Alert emails you subscribed to (Google Alerts, job alerts) are your own mail (gmail.readonly).
+  fda_warning_letters: { enabled: true, allowedMappings: ["explicit"], note: "fda.gov public domain; crawl-delay 30 kept; drug letters to sites in working regions" },
+  cppp_gem: { enabled: true, allowedMappings: ["explicit"], note: "gem.gov.in/cppp listing pages; tender facts only, no documents" },
+  alert_mail: { enabled: true, allowedMappings: ["explicit"], note: "the operator's own alert subscriptions, read from their mailbox" },
+  // environmentclearance.nic.in (robots Allow /) is the old clearance portal: its SEAC / EAC minutes stop in 2023-2025,
+  // current minutes sit in PARIVESH 2.0 (a JavaScript app). Not built.
+  environment_clearance_minutes: { enabled: false, allowedMappings: [], note: "old portal, minutes stale; PARIVESH 2.0 is a JS app" },
   bse: { enabled: false, allowedMappings: [], note: "403 to automated clients" },
   ireps: { enabled: false, allowedMappings: [], note: "robots.txt: Disallow /" },
   sez_india: { enabled: false, allowedMappings: [], note: "unreachable (Nov 30 2026)" },

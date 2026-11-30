@@ -65,7 +65,9 @@ export interface TenderMailDeps {
   mails?: () => Promise<{ id: string; message: GmailMessage; files?: MailFile[] }[] | { skipped: string }>;
 }
 
-async function gmailMails(query: string, max: number): Promise<{ id: string; message: GmailMessage; files?: MailFile[] }[] | { skipped: string }> {
+/** Mails matching `query` not yet read under `seen` (nor under any of `alsoSeen`: a mail another reader took), at most
+ *  `max`, with their spreadsheet attachments. */
+export async function gmailMails(query: string, max: number, seenSource: string = SEEN, alsoSeen: string[] = []): Promise<{ id: string; message: GmailMessage; files?: MailFile[] }[] | { skipped: string }> {
   let token: string;
   try { token = await googleAccessToken(); } catch (e) { return { skipped: (e as Error).message.slice(0, 120) }; }
   const api = (path: string) => fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
@@ -74,7 +76,7 @@ async function gmailMails(query: string, max: number): Promise<{ id: string; mes
   if (!list.ok) return { skipped: `Gmail list failed: HTTP ${list.status}` };
   const ids = ((await list.json()) as { messages?: { id: string }[] }).messages ?? [];
   // each mail once: the ones already read are skipped before they are fetched
-  const seen = new Set(ids.length ? (await getDb().select({ id: companySeeds.sourceId }).from(companySeeds).where(and(eq(companySeeds.source, SEEN), inArray(companySeeds.sourceId, ids.map((i) => i.id))))).map((r) => r.id) : []);
+  const seen = new Set(ids.length ? (await getDb().select({ id: companySeeds.sourceId }).from(companySeeds).where(and(inArray(companySeeds.source, [seenSource, ...alsoSeen]), inArray(companySeeds.sourceId, ids.map((i) => i.id))))).map((r) => r.id) : []);
   const out: { id: string; message: GmailMessage; files?: MailFile[] }[] = [];
   for (const { id } of ids) {
     if (seen.has(id) || out.length >= max) continue;
