@@ -888,6 +888,14 @@ const UsaOppSchema = z.object({
 });
 
 /** shared by the general event kinds (news, signals): who may benefit and how to tell a good fit */
+/** what an event makes its company buy when its text doesn't say so (OppBase `implies`, feeds) */
+const ImpliesSchema = z.object({
+  what: z.string().min(5),
+  supplier: z.string().min(3),
+  industry: z.string().min(2),
+  stage: z.enum(["early", "committed", "buying"]).default("committed"),
+});
+
 const GeneralOpp = {
   ...OppBase,
   /** events older than this don't count */
@@ -908,12 +916,7 @@ const GeneralOpp = {
   /** what this kind of event makes its company buy when the text doesn't say so (a US generic approval: a qualified API
    *  source for that drug). Used only for this opportunity's own events whose fact-check verified what happened
    *  (a quote) but found no stated purchase; the lead says the need is implied. */
-  implies: z.object({
-    what: z.string().min(5),
-    supplier: z.string().min(3),
-    industry: z.string().min(2),
-    stage: z.enum(["early", "committed", "buying"]).default("committed"),
-  }).optional(),
+  implies: ImpliesSchema.optional(),
   /** industries this opportunity monitors although opportunities.exclude_entity_industries leaves them out (office
    *  fit-out: the companies leasing offices are mostly tech companies) */
   allow_entity_industries: z.array(z.string()).default([]),
@@ -1017,7 +1020,20 @@ export const OpportunitiesSchema = z.object({
       /** letter pages opened a run */
       per_run: z.number().int().min(0).max(20).default(4),
       max_age_days: z.number().int().min(1).max(365).default(90),
+      /** the roster whose companies these events are for (its members are matched directly), and what such an event
+       *  makes the company buy when the text doesn't say (see OppBase `implies`) */
+      roster: z.string().optional(),
+      implies: ImpliesSchema.optional(),
     }).default({ enabled: false, per_run: 4, max_age_days: 90 }),
+    /** US FDA import alerts: drug sites in the working regions newly added to the given alerts (66-40 drug GMPs not
+     *  met, 66-79 refused inspection); accessdata.fda.gov, 10 s between requests */
+    import_alerts: z.object({
+      enabled: z.boolean().default(false),
+      alerts: z.array(z.string()).default(["66-40", "66-79"]),
+      max_age_days: z.number().int().min(1).max(365).default(120),
+      roster: z.string().optional(),
+      implies: ImpliesSchema.optional(),
+    }).default({ enabled: false, alerts: ["66-40", "66-79"], max_age_days: 120 }),
     /** CPPP tenders as GeM republishes them (gem.gov.in/cppp), kept when the title or body matches `must` */
     cppp: z.object({
       enabled: z.boolean().default(false),
@@ -1025,7 +1041,7 @@ export const OpportunitiesSchema = z.object({
       must: pattern.optional(),
       exclude: pattern.optional(),
     }).default({ enabled: false, pages: 5 }),
-  }).default({ alert_mail: { enabled: false, per_run: 20, max_age_days: 45 }, fda_letters: { enabled: false, per_run: 4, max_age_days: 90 }, cppp: { enabled: false, pages: 5 } }),
+  }).default({ alert_mail: { enabled: false, per_run: 20, max_age_days: 45 }, fda_letters: { enabled: false, per_run: 4, max_age_days: 90 }, import_alerts: { enabled: false, alerts: ["66-40", "66-79"], max_age_days: 120 }, cppp: { enabled: false, pages: 5 } }),
   /** trades (pipeline/trades.ts): a verified need no roster covers becomes its own supplier search ("beverage filling
    *  line maker in India"), so any business that benefits can be found, not only the rosters' members */
   trades: z.object({
@@ -1150,7 +1166,7 @@ export const PackSchema = z.object({
   capabilities: CapabilitiesSchema.default({ capabilities: [] }),
   modules: ModulesSchema.default({ modules: [] }),
   opportunities: OpportunitiesSchema.default({ enabled: false, window_days: 60, max_leads: 10, min_score: 0, pool_multiplier: 2, redeliver_after_days: 30, max_people_searches: 20, max_per_opportunity: 2, news_per_day: 10, search_per_day: 8, places_per_day: 10, min_stage: "early", exclude_entity_industries: [], exclude_supplier_industries: [],
-    feeds: { alert_mail: { enabled: false, per_run: 20, max_age_days: 45 }, fda_letters: { enabled: false, per_run: 4, max_age_days: 90 }, cppp: { enabled: false, pages: 5 } },
+    feeds: { alert_mail: { enabled: false, per_run: 20, max_age_days: 45 }, fda_letters: { enabled: false, per_run: 4, max_age_days: 90 }, import_alerts: { enabled: false, alerts: ["66-40", "66-79"], max_age_days: 120 }, cppp: { enabled: false, pages: 5 } },
     trades: { enabled: true, buyers: ["Founder / CEO", "Head of Sales"], results_per_query: 10, refresh_days: 30, max_age_days: 45, per_run: 10 },
     signal_contacts: { enabled: true, titles: SIGNAL_CONTACT_TITLES, patterns: SIGNAL_CONTACT_PATTERNS, per_run: 5, refresh_days: 30 }, rosters: {}, opportunities: {} }),
 }).superRefine((p, ctx) => {

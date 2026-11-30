@@ -64,3 +64,14 @@ describe("CPPP tenders on GeM", () => {
     expect(cpppDay("soon")).toBeNull();
   });
 });
+
+import { countryAlerts, alertFirms } from "./index.js";
+describe("FDA import alerts", () => {
+  it("reads a country's alerts and the firms an alert lists under that country, with the date each was added", () => {
+    const country = `<table><tr><td>66-40</td><td>DWPE</td><td>11/25/2026</td><td><a href="importalert_189.html">"Drugs From Firms Which Have Not Met Drug GMPs"</a></td></tr></table>`;
+    expect(countryAlerts(country)).toEqual([{ number: "66-40", title: "Drugs From Firms Which Have Not Met Drug GMPs", published: "2026-11-25", url: "https://www.accessdata.fda.gov/cms_ia/importalert_189.html" }]);
+    const alert = `<h4>CHINA</h4><div class="div-info"><div class="div-name floatleft">Litware Chem</div><div class="div-name floatright">Date Published : 01/02/2026</div><div class="clear">Shanghai CHINA</div></div>
+      <h4>INDIA</h4><div class="div-info"><div class="div-name floatleft">Contoso Pharma Private Limited </div><div class="div-name floatright">Date Published : 11/20/2026</div><div class="clear">Plot 4, Vapi, Gujarat INDIA</div></div>`;
+    expect(alertFirms(alert, "India")).toEqual([{ name: "Contoso Pharma Private Limited", added: "2026-11-20", address: "Plot 4, Vapi, Gujarat INDIA", country: "India", problems: "" }]);
+  });
+});

@@ -135,6 +135,10 @@ export const SOURCE_POLICY: Record<string, SourcePolicy> = {
   // page was not found, so only tender facts are kept: title, reference, body, dates, the tender's own link; no
   // documents). Alert emails you subscribed to (Google Alerts, job alerts) are your own mail (gmail.readonly).
   fda_warning_letters: { enabled: true, allowedMappings: ["explicit"], note: "fda.gov public domain; crawl-delay 30 kept; drug letters to sites in working regions" },
+  // FDA import alerts (accessdata.fda.gov/cms_ia, checked Dec 1 2026): public domain, robots.txt allows /cms_ia
+  fda_import_alerts: { enabled: true, allowedMappings: ["explicit"], note: "accessdata.fda.gov/cms_ia country + alert pages, 10 s apart" },
+  // GDELT DOC API (checked Dec 1 2026): free, but answered 429 even at one request per 5 s; not used
+  gdelt: { enabled: false, allowedMappings: [], note: "rate-limited (429) from our clients; GDELT points heavy users to its ngrams dataset" },
   cppp_gem: { enabled: true, allowedMappings: ["explicit"], note: "gem.gov.in/cppp listing pages; tender facts only, no documents" },
   alert_mail: { enabled: true, allowedMappings: ["explicit"], note: "the operator's own alert subscriptions, read from their mailbox" },
   // environmentclearance.nic.in (robots Allow /) is the old clearance portal: its SEAC / EAC minutes stop in 2023-2025,

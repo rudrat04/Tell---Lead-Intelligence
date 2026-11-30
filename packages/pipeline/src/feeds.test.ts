@@ -40,3 +40,25 @@ describe("free feeds", () => {
     expect(t.map((x) => [x.fields.id, x.title, x.bidEndDay])).toEqual([["2026_NWPC_1_1", "Construction of 33 kV substation", "2026-12-20"]]);
   });
 });
+
+import { alertEvents2, IMPORT_ALERT_OPP } from "./feeds.js";
+import { dgKva } from "./consent-minutes.js";
+describe("more free feeds", () => {
+  it("a feed with a roster and an implied need matches that roster's companies directly", () => {
+    const base = { opportunities: { rosters: { qa: { kind: "company_search" } }, opportunities: { o: { kind: "news", roster: "qa", buyers: ["Founder / CEO"] } },
+      feeds: { alert_mail: { enabled: false }, fda_letters: { enabled: true, max_age_days: 90, roster: "qa", implies: { what: "remediation", supplier: "consultant", industry: "pharma", stage: "buying" } },
+        import_alerts: { enabled: true, max_age_days: 120, alerts: ["66-40"], roster: "missing" }, cppp: { enabled: false } } } } as unknown as Pack;
+    const ops = withCodeFeeds(base).opportunities.opportunities;
+    expect(ops[FDA_OPP]).toMatchObject({ roster: "qa", buyers: ["Founder / CEO"], implies: { what: "remediation" } });
+    expect(ops[IMPORT_ALERT_OPP]).not.toHaveProperty("roster");
+  });
+  it("only firms added within the window become events", () => {
+    const a = { number: "66-40", title: "Drugs From Firms Which Have Not Met Drug GMPs", published: null, url: "https://fda.example/ia/189.html" };
+    const evs = alertEvents2(a, [{ name: "Contoso Pharma", added: "2026-11-20", address: "Vapi, Gujarat INDIA", country: "India", problems: "" }, { name: "Old Labs", added: "2015-03-23", address: "x", country: "India", problems: "" }], 120, NOW);
+    expect(evs.map((e) => [e.opportunity, e.entityName, e.url])).toEqual([[IMPORT_ALERT_OPP, "Contoso Pharma", "https://fda.example/ia/189.html#contosopharma"]]);
+  });
+  it("reads the DG set size a consent prints", () => {
+    expect(dgKva("having D.G. Set of 2 x 500 KVA capacity")).toBe("2 x 500 kVA");
+    expect(dgKva("boiler of 5 TPH")).toBeNull();
+  });
+});

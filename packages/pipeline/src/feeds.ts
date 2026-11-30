@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { inScope, toRegex, type Pack, type OpportunityDef } from "@tell/config";
 import { getDb, marketEvents, companySeeds, and, eq, inArray, sql } from "@tell/db";
-import { fdaLetterRows, fdaLetter, drugLetter, cpppTenders, companyFromHeadline, companyKey, isSourceEnabled, type LetterRow, type Letter, type CpppRow } from "@tell/watchers";
+import { fdaLetterRows, fdaLetter, drugLetter, cpppTenders, drugAlertsFor, firmsOn, companyFromHeadline, companyKey, isSourceEnabled, type LetterRow, type Letter, type CpppRow, type AlertLink, type AlertFirm } from "@tell/watchers";
 import { withTenderImports, storeTenders, tenderFrom, type TenderRow } from "./tender-import.js";
 import { withConsentEvents } from "./consent-minutes.js";
 
@@ -17,20 +17,30 @@ import { withConsentEvents } from "./consent-minutes.js";
 
 export const ALERT_OPP = "alert_mail";
 export const FDA_OPP = "fda_letters";
+export const IMPORT_ALERT_OPP = "fda_import_alerts";
 const DAY = 86_400_000;
 const FDA_SEEN = "fda_letters";
 
 /** A signals collector with no roster (pure): every field the ranking reads is set (it isn't built by the schema). */
-export function feedOpp(label: string, angle: string, maxAgeDays: number): OpportunityDef {
-  return { kind: "signals", label, buyers: [], angle, follow: "", refresh_days: 7, max_age_days: maxAgeDays, beneficiary_regions: [], keywords: [], verify: true,
-    types: [], entity_segments: [], entity_regions: [], allow_entity_industries: [] } as unknown as OpportunityDef;
+export function feedOpp(label: string, angle: string, maxAgeDays: number, target: { roster?: string; implies?: Pack["opportunities"]["feeds"]["fda_letters"]["implies"]; buyers?: string[] } = {}): OpportunityDef {
+  return { kind: "signals", label, buyers: target.buyers ?? [], angle, follow: "", refresh_days: 7, max_age_days: maxAgeDays, beneficiary_regions: [], keywords: [], verify: true,
+    types: [], entity_segments: [], entity_regions: [], allow_entity_industries: [], ...(target.roster ? { roster: target.roster } : {}), ...(target.implies ? { implies: target.implies } : {}) } as unknown as OpportunityDef;
 }
+
+/** A feed's roster and implied need, when the roster exists (pure): its members are matched to the feed's events
+ *  directly, and the implied need stands where the text names no purchase. */
+const feedTarget = (p: Pack, f: { roster?: string; implies?: Pack["opportunities"]["feeds"]["fda_letters"]["implies"] }) => {
+  const r = f.roster && p.opportunities.rosters[f.roster] ? f.roster : undefined;
+  const buyers = r ? Object.values(p.opportunities.opportunities).find((o) => o.roster === r)?.buyers : undefined;
+  return r ? { roster: r, ...(f.implies ? { implies: f.implies } : {}), ...(buyers ? { buyers } : {}) } : {};
+};
 
 /** The pack with every code-added collector: imported tenders, consents, and the free feeds that are on (pure). */
 export function withCodeFeeds(pack: Pack): Pack {
   const p = withConsentEvents(withTenderImports(pack)), f = p.opportunities.feeds, add: Record<string, OpportunityDef> = {};
   if (f?.alert_mail.enabled && !p.opportunities.opportunities[ALERT_OPP]) add[ALERT_OPP] = feedOpp("Your alert emails (Google Alerts, job alerts)", "A signal from an alert you subscribed to: what the company must buy now.", f.alert_mail.max_age_days);
-  if (f?.fda_letters.enabled && !p.opportunities.opportunities[FDA_OPP]) add[FDA_OPP] = feedOpp("USFDA warning letters", "A drug site got a USFDA warning letter: remediation, validation and equipment budgets follow fast.", f.fda_letters.max_age_days);
+  if (f?.fda_letters.enabled && !p.opportunities.opportunities[FDA_OPP]) add[FDA_OPP] = feedOpp("USFDA warning letters", "A drug site got a USFDA warning letter: remediation, validation and equipment budgets follow fast.", f.fda_letters.max_age_days, feedTarget(p, f.fda_letters));
+  if (f?.import_alerts?.enabled && !p.opportunities.opportunities[IMPORT_ALERT_OPP]) add[IMPORT_ALERT_OPP] = feedOpp("USFDA import alerts", "A drug site was put on a USFDA import alert: it can't ship to the US until it shows compliance.", f.import_alerts.max_age_days, feedTarget(p, f.import_alerts));
   return Object.keys(add).length ? { ...p, opportunities: { ...p.opportunities, opportunities: { ...p.opportunities.opportunities, ...add } } } : p;
 }
 
@@ -141,4 +151,39 @@ export async function runCpppTenders(pack: Pack, opts: { now?: Date; write?: boo
   const tenders = cpppToTenders(rows, cfg, now);
   if (opts.write !== false) await storeTenders(tenders, { region: "India", now, via: "cppp" });
   return { status: "ok", listed: rows.length, kept: tenders.length };
+}
+
+// ------------------------------------------------------------------------------------------------ FDA import alerts
+
+/** A firm newly on an alert as the text the fact-check reads (pure; exported for tests). */
+export function alertText(a: AlertLink, f: AlertFirm): string {
+  return [`The US FDA added ${f.name} to import alert ${a.number}${f.added ? ` on ${fmt(f.added)}` : ""}: "${a.title}".`,
+    "Detention without physical examination: its products are held at the US border until the firm shows FDA it has fixed the problems.",
+    `Facility: ${f.address}`, `Country: ${f.country}`, ...(f.problems ? [`Notes: ${f.problems}`] : []), "Source: FDA import alerts (accessdata.fda.gov, public domain)."].join("\n");
+}
+
+/** Firms added within max_age_days as event rows (pure; exported for tests). */
+export function alertEvents2(a: AlertLink, firms: AlertFirm[], maxAgeDays: number, now: Date) {
+  return firms.filter((f) => f.added && now.getTime() - Date.parse(`${f.added}T00:00:00Z`) <= maxAgeDays * DAY).map((f) => ({
+    opportunity: IMPORT_ALERT_OPP, key: `ia:${a.number}:${companyKey(f.name)}`, entityName: f.name, entityKey: companyKey(f.name), owner: "US FDA",
+    quote: `${f.name} was added to USFDA import alert ${a.number} (${a.title.slice(0, 90)}${f.added ? `, ${fmt(f.added)}` : ""})`, url: `${a.url}#${companyKey(f.name)}`,
+    eventDate: new Date(`${f.added}T00:00:00Z`), facts: { region: f.country, text: alertText(a, f), source: "fda_import_alerts", alert: a.number }, firstSeenAt: now, lastSeenAt: now,
+  }));
+}
+
+/** Read the working regions' drug alerts and store the firms added within max_age_days. */
+export async function runImportAlerts(pack: Pack, opts: { now?: Date; write?: boolean; alerts?: (country: string, numbers: string[]) => Promise<AlertLink[]>; firms?: (a: AlertLink, country: string) => Promise<AlertFirm[]> } = {}): Promise<{ status: "ok" | "skipped"; reason?: string; alerts: number; firms: number; kept: number }> {
+  const now = opts.now ?? new Date(), cfg = pack.opportunities.feeds?.import_alerts, none = { alerts: 0, firms: 0, kept: 0 };
+  if (!cfg?.enabled) return { status: "skipped", reason: "feeds.import_alerts off", ...none };
+  if (!isSourceEnabled("fda_import_alerts")) return { status: "skipped", reason: "off in policy.ts", ...none };
+  const out = { ...none }, db = getDb();
+  for (const country of pack.meta.regions.length ? pack.meta.regions : ["India"]) {
+    for (const a of await (opts.alerts ?? drugAlertsFor)(country, cfg.alerts).catch(() => [] as AlertLink[])) {
+      const firms = await (opts.firms ?? firmsOn)(a, country).catch(() => [] as AlertFirm[]);
+      const evs = alertEvents2(a, firms, cfg.max_age_days, now);
+      out.alerts++; out.firms += firms.length; out.kept += evs.length;
+      if (opts.write !== false) for (const e of evs) await db.insert(marketEvents).values(e).onConflictDoUpdate({ target: [marketEvents.opportunity, marketEvents.key], set: { lastSeenAt: now, facts: sql`excluded.facts` } });
+    }
+  }
+  return { status: "ok", ...out };
 }

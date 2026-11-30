@@ -44,15 +44,22 @@ export function consentText(x: ConsentItem, m: MinutesLink): string {
     `Minutes, as printed: ${x.text}`, "Source: the board's published meeting minutes (PDF)."].join("\n");
 }
 
+/** The DG set size a consent row prints ("D.G. Set of 2 x 500 KVA", "DG sets: 750 kVA"), as "2 x 500 kVA" (pure;
+ *  exported for tests): electrical and DG suppliers size the job from it. Null when the row names none. */
+export function dgKva(text: string): string | null {
+  const m = text.match(/\bD\.?\s?G\.?(?:\s*sets?)?[^.;]{0,80}?(?:(\d{1,2})\s*(?:x|×|nos?\.?\s*(?:of|x)?)\s*)?(\d{2,5}(?:\.\d+)?)\s*K\.?V\.?A\b/i);
+  return m ? `${m[1] ? `${m[1]} x ` : ""}${m[2]} kVA` : null;
+}
+
 /** One event row per consent (pure; exported for tests). The URL is the minutes PDF with the application number as
  *  its fragment: one URL per event (the fact-check caches per URL) that still opens the record. */
 export function consentEvents(items: ConsentItem[], m: MinutesLink, now: Date) {
   const at = new Date(`${m.date}T00:00:00Z`);
-  return plantConsents(items).map((x) => ({
+  return plantConsents(items).map((x) => { const dg = dgKva(x.text); return {
     opportunity: CONSENT_OPP, key: `mpcb:${x.appNo}`, entityName: x.name, entityKey: x.name.toLowerCase().replace(/[^a-z0-9]+/g, ""), owner: "Maharashtra Pollution Control Board",
-    quote: `${x.name}: ${x.consent.slice(0, 120)} (MPCB ${m.committee}, ${fmtDay(m.date)})`, url: `${m.url}#MPCB-CONSENT-${x.appNo}`,
-    eventDate: at > now ? now : at, facts: { region: "India", state: "Maharashtra", text: consentText(x, m), source: "mpcb_minutes", kind: x.kind, appNo: x.appNo }, firstSeenAt: now, lastSeenAt: now,
-  }));
+    quote: `${x.name}: ${x.consent.slice(0, 120)}${dg ? `; DG set ${dg}` : ""} (MPCB ${m.committee}, ${fmtDay(m.date)})`, url: `${m.url}#MPCB-CONSENT-${x.appNo}`,
+    eventDate: at > now ? now : at, facts: { region: "India", state: "Maharashtra", text: consentText(x, m), source: "mpcb_minutes", kind: x.kind, appNo: x.appNo, ...(dg ? { dgKva: dg } : {}) }, firstSeenAt: now, lastSeenAt: now,
+  }; });
 }
 
 /** Minutes worth reading (pure): not read before, meeting within MAX_AGE_DAYS, newest first, at most `max`. */

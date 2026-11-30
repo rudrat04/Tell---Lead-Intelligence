@@ -1,5 +1,5 @@
 import type { Pack } from "@tell/config";
-import { collectOpportunities, rankOpportunityLeads, reachText, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, pendingAwards, markAwardNotified, peopleAt, withTenderImports, withConsentEvents, runConsentMinutes, withCodeFeeds, runFdaLetters, runCpppTenders, type OppLead, type OppRunStats, type PendingAward } from "@tell/pipeline";
+import { collectOpportunities, rankOpportunityLeads, reachText, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, pendingAwards, markAwardNotified, peopleAt, withTenderImports, withConsentEvents, runConsentMinutes, withCodeFeeds, runFdaLetters, runCpppTenders, runImportAlerts, type OppLead, type OppRunStats, type PendingAward } from "@tell/pipeline";
 import { entityKey } from "@tell/intel";
 import { WriterClient, HaikuClient, writerEffort, writeOpportunityDraft, type OppDraftInput, type LlmClient, type GovFacts, type Precedent } from "@tell/extract";
 import { firstName, type Contact } from "@tell/people";
@@ -455,7 +455,7 @@ async function awardNotices(pack: Pack, now: Date, real: boolean): Promise<{ msg
 export interface OppDigestResult extends Partial<OppRunStats> { status: "sent" | "dry" | "skipped" | "empty"; reason?: string; telegram?: number; sheetRows?: number; leads: number; shown?: OppLead[]; awardsSent?: number;
   tenderMail?: { mails: number; tenders: number } | { skipped: string };
   consents?: { minutes: number; rows: number; events: number; failed: number } | { skipped: string };
-  feeds?: { alerts: { mails: number; items: number } | { skipped: string }; fda: { listed: number; opened: number; kept: number } | { skipped: string }; cppp: { listed: number; kept: number } | { skipped: string } } }
+  feeds?: { alerts: { mails: number; items: number } | { skipped: string }; fda: { listed: number; opened: number; kept: number } | { skipped: string }; importAlerts: { alerts: number; firms: number; kept: number } | { skipped: string }; cppp: { listed: number; kept: number } | { skipped: string } } }
 
 export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean; test?: boolean; skipCollect?: boolean; only?: "roster" | "events" | "match"; force?: boolean; again?: boolean }): Promise<OppDigestResult> {
   const { pack } = opts;
@@ -473,11 +473,12 @@ export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean;
   // and the free feeds (pipeline/feeds.ts): your alert emails, USFDA warning letters, CPPP tenders on GeM
   const collecting = !opts.skipCollect && (!opts.only || opts.only === "events");
   const feedRuns = collecting ? {
-    alerts: await runAlertMail(pack, { now }).catch(() => null), fda: await runFdaLetters(pack, { now }).catch(() => null), cppp: await runCpppTenders(pack, { now }).catch(() => null),
+    alerts: await runAlertMail(pack, { now }).catch(() => null), fda: await runFdaLetters(pack, { now }).catch(() => null), importAlerts: await runImportAlerts(pack, { now }).catch(() => null), cppp: await runCpppTenders(pack, { now }).catch(() => null),
   } : null;
   const feeds = feedRuns ? {
     alerts: feedRuns.alerts?.status === "ok" ? { mails: feedRuns.alerts.mails, items: feedRuns.alerts.items } : { skipped: feedRuns.alerts?.reason ?? "failed" },
     fda: feedRuns.fda?.status === "ok" ? { listed: feedRuns.fda.listed, opened: feedRuns.fda.opened, kept: feedRuns.fda.kept } : { skipped: feedRuns.fda?.reason ?? "failed" },
+    importAlerts: feedRuns.importAlerts?.status === "ok" ? { alerts: feedRuns.importAlerts.alerts, firms: feedRuns.importAlerts.firms, kept: feedRuns.importAlerts.kept } : { skipped: feedRuns.importAlerts?.reason ?? "failed" },
     cppp: feedRuns.cppp?.status === "ok" ? { listed: feedRuns.cppp.listed, kept: feedRuns.cppp.kept } : { skipped: feedRuns.cppp?.reason ?? "failed" },
   } : undefined;
   const consents = consentRun ? (consentRun.status === "ok" ? { minutes: consentRun.minutes, rows: consentRun.rows, events: consentRun.events, failed: consentRun.failed } : { skipped: consentRun.reason ?? "" }) : undefined;
