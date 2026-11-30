@@ -22,6 +22,7 @@ import { oppDelivers } from "./scope.js";
 import { DAY, type OppLead, type OppRunStats, asScored, eventsOpp, isLive, roundRobin, sweet } from "./shared.js";
 import { writeTrace, type TraceRow } from "./trace.js";
 import { tracked } from "../source-runs.js";
+import { checkLeads } from "./qa.js";
 
 /** Stages 4-5, rank: candidates per company, gate, hold-back, proof of fit, people, sure emails, company reach, precedents, explanations. */
 
@@ -31,7 +32,7 @@ import { tracked } from "../source-runs.js";
  * The day's opportunity leads: every beneficiary with live matched events, scored, held back when delivered recently
  * with nothing new, the pool searched for the opportunity's buyers, re-scored with the contact, cut at max_leads.
  */
-export async function rankOpportunityLeads(pack: Pack, opts: { now?: Date; write?: boolean; contacts?: typeof contactsFor; emails?: typeof attachEmails; upgrade?: typeof upgradeEmails; signalContacts?: SignalContactDeps; explain?: LlmClient | null; waterfall?: typeof domainContacts; people?: typeof serperPeople; reach?: typeof companyReach; fit?: FitDeps; events?: EventCheckDeps; precedents?: PrecedentDeps } = {}): Promise<{ leads: OppLead[]; trace: TraceRow[]; stats: Pick<OppRunStats, "beneficiaries" | "held" | "pool" | "noContact" | "leads" | "proven" | "unproven" | "fitChecks" | "eventChecks" | "eventDropped"> }> {
+export async function rankOpportunityLeads(pack: Pack, opts: { now?: Date; write?: boolean; contacts?: typeof contactsFor; emails?: typeof attachEmails; upgrade?: typeof upgradeEmails; signalContacts?: SignalContactDeps; explain?: LlmClient | null; waterfall?: typeof domainContacts; people?: typeof serperPeople; reach?: typeof companyReach; fit?: FitDeps; events?: EventCheckDeps; precedents?: PrecedentDeps } = {}): Promise<{ leads: OppLead[]; trace: TraceRow[]; qa?: { ready: number; held: { why: string[] }[]; warnings: Record<string, number> }; stats: Pick<OppRunStats, "beneficiaries" | "held" | "pool" | "noContact" | "leads" | "proven" | "unproven" | "fitChecks" | "eventChecks" | "eventDropped"> }> {
   const db = getDb(), now = opts.now ?? new Date(), cfg = pack.opportunities;
   const since = new Date(now.getTime() - cfg.window_days * DAY);
   // a match belongs to the opportunity that reads its event's opportunity with its roster (events_from shares events)
@@ -160,8 +161,12 @@ export async function rankOpportunityLeads(pack: Pack, opts: { now?: Date; write
   // and who a supplier sells to: people at the winner, or at the companies that won similar tenders
   await tracked("people_search:customers", async () => { await attachCustomerContacts(out.filter(viaWinner), pack, { now, ...(opts.signalContacts ? { deps: opts.signalContacts } : {}) }); }, undefined, { now }); // (search down: the names still show)
   try { await explainLeads(out, { ...(opts.explain !== undefined ? { llm: opts.explain } : {}) }); } catch { /* the template lines stand */ }
+  // the lead check before anything is sent: a lead that breaks an invariant another stage keeps is held, with its reason
+  const qa = checkLeads(out, pack);
+  for (let i = trace.length - 1; i >= 0; i--) { const r = trace[i]!; if (r.stage === "lead" && !qa.ready.some((l) => l.account.id === r.accountId && l.opportunity.id === r.opportunity)) trace.splice(i, 1); }
+  for (const h of qa.held) trace.push({ accountId: h.lead.account.id, opportunity: h.lead.opportunity.id, eventUrl: h.lead.events[0]?.url ?? null, stage: "qa", reason: h.why.join("; "), score: h.lead.score.score });
   if (opts.write !== false) await writeTrace(trace, now).catch(() => 0); // (table not migrated yet: the run still goes out)
-  return { leads: out, trace, stats: { beneficiaries: byAccount.size, held, pool: pool.length, noContact, leads: out.length, proven: proven.proven, unproven: proven.unproven, fitChecks: proven.checks, eventChecks: gated.made, eventDropped: gated.dropped } };
+  return { leads: qa.ready, trace, qa: { ready: qa.ready.length, held: qa.held.map((h) => ({ why: h.why })), warnings: qa.warnings }, stats: { beneficiaries: byAccount.size, held, pool: pool.length, noContact, leads: qa.ready.length, proven: proven.proven, unproven: proven.unproven, fitChecks: proven.checks, eventChecks: gated.made, eventDropped: gated.dropped } };
 }
 
 // ------------------------------------------------------------------------------------------------ precedents

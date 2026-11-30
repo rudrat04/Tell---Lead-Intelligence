@@ -6,7 +6,7 @@ import { istDay } from "../usage.js";
  * cut) or that it became a lead. Collected in memory by the ranking stages and written once on real runs
  * (table lead_trace, 30 days). `pnpm leads:why <domain>` reads it back.
  */
-export type TraceStage = "gate" | "best" | "held" | "proof" | "pool" | "min_score" | "cut" | "lead";
+export type TraceStage = "gate" | "best" | "held" | "proof" | "pool" | "min_score" | "cut" | "qa" | "lead";
 export interface TraceRow { accountId: string; opportunity: string; eventUrl?: string | null; stage: TraceStage; reason: string; score?: number | null }
 
 export async function writeTrace(rows: TraceRow[], now: Date): Promise<number> {

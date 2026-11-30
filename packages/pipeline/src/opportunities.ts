@@ -23,3 +23,4 @@ export { FIT_CHECK_DAYS, type FitDeps, fitSettled, proveFits, siteWords } from "
 export { attachPrecedents, explainLeads, rankOpportunityLeads } from "./opps/rank.js";
 export { collectOpportunities } from "./opps/collect.js";
 export { writeTrace, traceFor, type TraceRow, type TraceStage } from "./opps/trace.js";
+export { leadReady, checkLeads, readyLine, type LeadCheck } from "./opps/qa.js";

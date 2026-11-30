@@ -125,6 +125,7 @@ let t: TestDb;
 let pack: Pack;
 let leads: OppLead[];
 let stats: Awaited<ReturnType<typeof rankOpportunityLeads>>["stats"];
+let qa: Awaited<ReturnType<typeof rankOpportunityLeads>>["qa"];
 const matched: Record<string, number> = {};
 const SECRETS = ["DATABASE_URL", "ANTHROPIC_API_KEY", "SERPER_API_KEY", "TAVILY_API_KEY", "EXA_API_KEY", "EXA_API_KEY_2", "FIRECRAWL_API_KEY", "HUNTER_API_KEY", "PROSPEO_API_KEY", "APOLLO_API_KEY",
   "QEV_API_KEY", "INBOXTRUE_API_KEY", "BRANDFETCH_SEARCH_API", "BRANDFETCH_BRAND_API", "DIFFBOT_TOKEN", "GOOGLE_MAPS_API_KEY", "JSEARCH_API_KEY", "RAPIDAPI_KEY", "TELEGRAM_BOT_TOKEN"];
@@ -181,7 +182,7 @@ beforeAll(async () => {
     precedents: { news: null, llm: null, article: null, persist: null },
     explain: null,
   });
-  leads = r.leads; stats = r.stats;
+  leads = r.leads; stats = r.stats; qa = r.qa;
 }, 120_000);
 
 afterAll(async () => { await t?.close(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
@@ -253,6 +254,10 @@ describe("replay day: what each lead says", () => {
     expect(g.companyReach ?? null).toBeNull();
     expect(lead("basalthoists.example")!.companyReach?.email).toBe("sales@basalthoists.example");
     expect(lead("onyxconstructions.example")!.companyReach?.email).toBe("sales@onyxconstructions.example");
+  });
+
+  it("all three leads pass the check before sending, with nothing held or warned", () => {
+    expect(qa).toEqual({ ready: 3, held: [], warnings: {} });
   });
 
   it("every outside step ran, and only for the companies it should", () => {

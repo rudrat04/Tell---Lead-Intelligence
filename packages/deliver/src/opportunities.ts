@@ -1,5 +1,5 @@
 import type { Pack } from "@tell/config";
-import { collectOpportunities, rankOpportunityLeads, reachText, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, pendingAwards, markAwardNotified, peopleAt, withTenderImports, withConsentEvents, runConsentMinutes, withCodeFeeds, runFdaLetters, runCpppTenders, runImportAlerts, runKspcb, runTgpcb, tracked, recentRuns, sourceHealth, sourceAlarms, type OppLead, type OppRunStats, type PendingAward } from "@tell/pipeline";
+import { collectOpportunities, rankOpportunityLeads, reachText, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, pendingAwards, markAwardNotified, peopleAt, withTenderImports, withConsentEvents, runConsentMinutes, withCodeFeeds, runFdaLetters, runCpppTenders, runImportAlerts, runKspcb, runTgpcb, tracked, recentRuns, sourceHealth, sourceAlarms, readyLine, type OppLead, type OppRunStats, type PendingAward } from "@tell/pipeline";
 import { entityKey } from "@tell/intel";
 import { WriterClient, HaikuClient, writerEffort, writeOpportunityDraft, type OppDraftInput, type LlmClient, type GovFacts, type Precedent } from "@tell/extract";
 import { firstName, type Contact } from "@tell/people";
@@ -510,6 +510,9 @@ export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean;
   // tenders you were sent that have since been awarded: the winner is the customer now
   const awards = pack.delivery.channels.includes("telegram") && telegramConfigured() ? await awardNotices(pack, now, real).catch(() => null) : null;
   if (!ranked.leads.length) {
+    // every lead held by the check before sending: say so (a stage broke), never stay silent
+    if (ranked.qa?.held.length && pack.delivery.channels.includes("telegram") && telegramConfigured())
+      await sendTelegram([{ text: `⚠️ <b>No leads sent today</b>\n✔️ ${tgEsc(readyLine(0, ranked.qa.held, ranked.qa.warnings))}\n<i>pnpm leads:why &lt;domain&gt; shows each one.</i>` }]).catch(() => 0);
     if (awards?.msgs.length) { await sendTelegram(awards.msgs); await awards.mark(); }
     if (real) await db.insert(runs).values({ task: "opps", idempotencyKey: key, status: "ok", yieldCount: 0, finishedAt: now }).onConflictDoNothing();
     return { status: "empty", ...base, awardsSent: awards?.msgs.length ?? 0 };
@@ -537,7 +540,7 @@ export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean;
   }
   let telegram = 0;
   if (pack.delivery.channels.includes("telegram") && telegramConfigured()) {
-    const head: TgMessage = { text: `${opts.test ? "[TEST] " : ""}<b>${ranked.leads.length} opportunit${ranked.leads.length === 1 ? "y lead" : "y leads"} for ${tgEsc(day)}</b>\n<i>Each signal, then the businesses that can act on it. Tap Create draft to write the email.</i>` };
+    const head: TgMessage = { text: `${opts.test ? "[TEST] " : ""}<b>${ranked.leads.length} opportunit${ranked.leads.length === 1 ? "y lead" : "y leads"} for ${tgEsc(day)}</b>\n<i>Each signal, then the businesses that can act on it. Tap Create draft to write the email.</i>${ranked.qa && (ranked.qa.held.length || Object.keys(ranked.qa.warnings).length) ? `\n✔️ ${tgEsc(readyLine(ranked.qa.ready, ranked.qa.held, ranked.qa.warnings))}` : ""}` };
     // one message per signal, then each business that can act on it (federal recompetes: one message each, as before)
     const msgs: TgMessage[] = [head];
     const groups = bySignal(ranked.leads);
