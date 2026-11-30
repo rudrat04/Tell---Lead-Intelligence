@@ -5,6 +5,7 @@
  * make an offer, and nothing from another industry leaks in.
  */
 import { regionGroupFor, CODE_SIGNAL_TYPES, type Pack } from "./schema.js";
+import { pausedTargets } from "./pack-ops.js";
 
 /** Signal types the general sources write for any company (posts, job boards, YC pages, site / DNS watch, people search,
  *  funding news, your network). Every other type comes from a niche source or `pnpm niche import`. */
@@ -151,6 +152,8 @@ export function packWarnings(pack: Pack): string[] {
   const out = map.flatMap((w) => w.warnings.map((x) => `${w.segment}: ${x}`));
   const fires = new Set(map.flatMap((w) => w.plays.map((p) => p.id)));
   if (map.length) for (const id of Object.keys(pack.plays.plays)) if (!fires.has(id)) out.push(`play ${id}: can't fire in any industry (its signals aren't counted where it's scoped)`);
+  // a feed aimed at a paused roster collects for nobody
+  out.push(...pausedTargets(pack));
   return out;
 }
 

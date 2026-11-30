@@ -14,6 +14,8 @@
     "boards:check": "tsx scripts/check-boards.ts",
     "pack:check": "tsx scripts/pack.ts check",
     "pack:push": "tsx scripts/pack.ts push",
+    "pack:rollback": "tsx scripts/pack.ts rollback",
+    "pack:backups": "tsx scripts/pack.ts backups",
     "pack:map": "tsx scripts/pack.ts map",
     "db:migrate": "tsx scripts/db-migrate.ts",
     "db:generate": "pnpm --filter @tell/db generate",

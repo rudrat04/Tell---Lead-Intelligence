@@ -3,13 +3,18 @@
  *   pnpm pack:check [dir]            validate a pack folder (default: TELL_PACK_DIR or packs/example-gtm)
  *   pnpm pack:check --r2             validate the private pack at TELL_PACK_R2_PREFIX
  *   pnpm pack:map [dir|--r2]         each industry: what feeds it, which signals count, which plays fire, what it's offered
- *   pnpm pack:push <dir> <prefix>    upload a pack folder to a private R2 prefix
+ *   pnpm pack:push <dir> <prefix> [--yes]  upload a pack folder to a private R2 prefix, safely: validates it, prints
+ *                                    what changes against the live pack, refuses a feed aimed at a paused roster unless
+ *                                    --yes, and backs up the live files first (local only: the diff names the pack)
+ *   pnpm pack:rollback <prefix> [stamp]  put the newest backup (or that one) back live; the replaced pack is backed up too
+ *   pnpm pack:backups <prefix>       list the backups, newest first
  */
 import "dotenv/config";
 import { resolve } from "node:path";
-import { loadPack, packSourceFromEnv, pushPackToR2, PackError, packWarnings, formatIndustryMap, type Pack } from "@tell/config";
+import { loadPack, packSourceFromEnv, parsePack, PackError, packWarnings, formatIndustryMap, packDiff, pausedTargets, pushPackSafely, readR2Files, rollbackPack, listBackups, type Pack } from "@tell/config";
 
-const [cmd, a, b] = process.argv.slice(2);
+const args = process.argv.slice(2), yes = args.includes("--yes");
+const [cmd, a, b] = args.filter((x) => x !== "--yes");
 
 function summary(p: Pack) {
   const s = Object.keys(p.signals.signals).length, plays = Object.keys(p.plays.plays).length;
@@ -35,12 +40,34 @@ try {
       if (w.length) console.log(`${w.length} wiring warning${w.length === 1 ? "" : "s"} (pnpm pack:map for the full picture)${process.env.CI ? "" : `:\n${w.map((x) => `  - ${x}`).join("\n")}`}`);
     }
   } else if (cmd === "push") {
-    if (!a || !b) throw new PackError("usage: pnpm pack:push <dir> <r2-prefix>");
+    if (!a || !b) throw new PackError("usage: pnpm pack:push <dir> <r2-prefix> [--yes]");
+    if (process.env.CI) throw new PackError("pack:push prints the pack's changes: run it locally, not in CI (public logs)");
     const p = await loadPack({ kind: "dir", dir: resolve(a) }); // never upload an invalid pack
-    const files = await pushPackToR2(resolve(a), b);
-    console.log(`uploaded ${files.length} files of "${p.meta.name}" to r2://${process.env.R2_BUCKET}/${b}`);
+    console.log(summary(p));
+    // what changes against the live pack (none there yet = a first push)
+    const liveFiles = await readR2Files(b);
+    const live = Object.keys(liveFiles).length ? (() => { try { return parsePack(liveFiles); } catch { return null; } })() : null;
+    if (!Object.keys(liveFiles).length) console.log("nothing live at this prefix yet: first push");
+    else if (!live) console.log("the live pack doesn't load with this code (no diff): it will be backed up and replaced");
+    else {
+      const d = packDiff(live, p);
+      console.log(d.length ? `changes against the live pack (${d.length}):\n${d.map((x) => `  ${x}`).join("\n")}` : "no changes against the live pack");
+    }
+    const paused = pausedTargets(p);
+    if (paused.length && !yes) throw new PackError(`refused: ${paused.length} feed target${paused.length === 1 ? "" : "s"} aimed at a paused roster (they would collect for nobody):\n${paused.map((x) => `  ${x}`).join("\n")}\nresume those rosters, retarget the feeds, or push again with --yes`);
+    const r = await pushPackSafely(resolve(a), b);
+    console.log(`uploaded ${r.uploaded.length} files of "${p.meta.name}" to r2://${process.env.R2_BUCKET}/${b}${r.deleted.length ? `, removed ${r.deleted.join(", ")}` : ""}${r.backup ? ` (previous version kept: pnpm pack:rollback ${b} ${r.backup})` : ""}`);
+  } else if (cmd === "rollback") {
+    if (!a) throw new PackError("usage: pnpm pack:rollback <r2-prefix> [stamp]");
+    const r = await rollbackPack(a, b);
+    const p = await loadPack({ kind: "r2", prefix: a });
+    console.log(`restored backup ${r.restored} (${r.files.length} files); live pack "${p.meta.name}" loads`);
+  } else if (cmd === "backups") {
+    if (!a) throw new PackError("usage: pnpm pack:backups <r2-prefix>");
+    const all = await listBackups(a);
+    console.log(all.length ? all.join("\n") : "no backups yet");
   } else {
-    throw new PackError("usage: pnpm pack:check [dir|--r2] | pnpm pack:map [dir|--r2] | pnpm pack:push <dir> <r2-prefix>");
+    throw new PackError("usage: pnpm pack:check [dir|--r2] | pnpm pack:map [dir|--r2] | pnpm pack:push <dir> <r2-prefix> [--yes] | pnpm pack:rollback <r2-prefix> [stamp] | pnpm pack:backups <r2-prefix>");
   }
 } catch (e) {
   console.error(e instanceof PackError ? e.message : e);

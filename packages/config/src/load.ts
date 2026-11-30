@@ -79,12 +79,35 @@ export function parsePack(files: Record<string, string>): Pack {
     raw.icp = expandIndustries((raw.icp ?? {}) as Record<string, any>, list as Record<string, any>);
     delete raw.industries;
   }
+  mergeOpportunityFiles(raw);
   const r = PackSchema.safeParse(raw);
   if (!r.success) {
     const issues = r.error.issues.map((i) => `  - ${i.path.join(".") || "(root)"}: ${i.message}`).join("\n");
     throw new PackError(`config pack is invalid:\n${issues}`);
   }
   return r.data;
+}
+
+/** The opportunity side of a pack may be split (PLAN-structure.md Phase 3): `rosters.yaml` (`rosters:` map),
+ *  `collectors.yaml` (`collectors:` map = opportunities.yaml `opportunities:`) and `feeds.yaml` (`feeds:` map), next to
+ *  opportunities.yaml for the settings. Each is merged into `opportunities` here, so the schema and every reader stay
+ *  the same; an id defined in two files is an error (nothing is silently overwritten). A pack that keeps everything in
+ *  opportunities.yaml loads as before. Mutates `raw` (exported for tests). */
+export function mergeOpportunityFiles(raw: Record<string, unknown>): void {
+  const parts: [file: string, key: string, into: string][] = [["rosters", "rosters", "rosters"], ["collectors", "collectors", "opportunities"], ["feeds", "feeds", "feeds"]];
+  if (!parts.some(([f]) => raw[f] != null)) return;
+  const opp = { ...((raw.opportunities ?? {}) as Record<string, unknown>) };
+  for (const [f, key, into] of parts) {
+    if (raw[f] == null) continue;
+    const map = (raw[f] as Record<string, unknown>)[key];
+    if (!map || typeof map !== "object" || Array.isArray(map)) throw new PackError(`${f}.yaml must hold a \`${key}:\` map`);
+    const have = (opp[into] ?? {}) as Record<string, unknown>;
+    const twice = Object.keys(map).filter((k) => k in have);
+    if (twice.length) throw new PackError(`${twice.join(", ")} defined in both ${f}.yaml and opportunities.yaml ${into}: keep one`);
+    opp[into] = { ...have, ...(map as Record<string, unknown>) };
+    delete raw[f];
+  }
+  raw.opportunities = opp;
 }
 
 /** TELL_PACK_R2_PREFIX (production) > TELL_PACK_DIR > packs/example-gtm (development). */

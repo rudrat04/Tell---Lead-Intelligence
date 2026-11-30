@@ -26,7 +26,7 @@ Runtime jobs (need `.env`; see `.env.example`):
 |---|---|
 | `pnpm db:migrate` | apply Drizzle migrations (`--baseline <tag>` only for a DB migrated by hand) |
 | `pnpm db:generate` | generate a migration after editing `packages/db/src/schema.ts` (custom SQL: `cd packages/db && npx drizzle-kit generate --custom --name x`) |
-| `pnpm pack:check [dir\|--r2]` / `pnpm pack:map [dir\|--r2]` / `pnpm pack:push <dir> <prefix>` | validate a pack (plus wiring warnings; count only in CI) / print each industry's wiring: sources → signals it counts → plays that can fire → free and paid offers → digest list, with warnings (local only) / upload it to private R2 |
+| `pnpm pack:check [dir\|--r2]` / `pnpm pack:map [dir\|--r2]` / `pnpm pack:push <dir> <prefix> [--yes]` / `pnpm pack:rollback <prefix> [stamp]` / `pnpm pack:backups <prefix>` | validate a pack (plus wiring warnings, feeds aimed at a paused roster included; count only in CI) / print each industry's wiring: sources → signals it counts → plays that can fire → free and paid offers → digest list, with warnings (local only) / upload it to private R2 safely: validates, prints what changes against the live pack (`packDiff`), refuses a feed aimed at a paused roster without `--yes` (`pausedTargets`), backs the live files up to `<prefix>/_prev/<stamp>/` (10 kept) and removes pack files the folder no longer has (local only) / put a backup back live (the replaced one is backed up too) / list backups |
 | `pnpm tick` / `pnpm smoke [n]` | 30-min tick (HN → cascade → resolution); smoke = capped at n items per source |
 | `pnpm boards:discover [--daily\|--yc-only\|--cc-only\|--workable-only\|--portfolios-only]` / `pnpm boards:check` | daily rotating slice / weekly discovery (YC, Keka/Freshteam tenants from Common Crawl, Workable job search) / daily job-board diff |
 | `pnpm gigs` | fetch freelance/contract gigs (off for the operator since Nov 22 2026: no daily step, no Gigs tab; pack `gigs.enabled`) |
@@ -60,6 +60,8 @@ Runtime jobs (need `.env`; see `.env.example`):
 | `pnpm forget --name "X" --domain d` / `--email e` | delete a person everywhere (Neon, Sheet, R2 backups, imported network) and suppress them |
 | `pnpm drafts:backfill [--dry] [--show] [--cap usd]` | re-write opener, email draft and LinkedIn message for every delivered lead with the current `copy.yaml`, and update those Sheet columns (`--show` local only) |
 | `pnpm network connections <csv>` / `clients <csv>` / `employers "A:a.com, B"` / `stats` / `champions` | local-only import of the operator's own network (LinkedIn Connections.csv, past clients) for warm paths; `champions` = weekly past-client job-move check (also in boards.yml) |
+
+The opportunity side of a pack may be split: `rosters.yaml` (`rosters:`), `collectors.yaml` (`collectors:` = the news / signals / jobs opportunities) and `feeds.yaml` (`feeds:`) next to `opportunities.yaml` (settings); the loader merges them (`mergeOpportunityFiles`), an id in two files is an error, and a single-file pack loads as before.
 
 Which pack loads: `TELL_PACK_R2_PREFIX` (private R2, production) > `TELL_PACK_DIR` > `packs/example-gtm`. To run locally against the operator's real pack: `TELL_PACK_R2_PREFIX=packs/main pnpm score --dry --show`.
 

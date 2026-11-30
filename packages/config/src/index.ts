@@ -7,3 +7,4 @@ export * from "./net.js";
 export * from "./brief.js";
 export * from "./sources-registry.js";
 export * from "./caps.js";
+export * from "./pack-ops.js";
