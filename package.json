@@ -33,6 +33,7 @@
     "bounces": "tsx scripts/bounces.ts",
     "tenders:mail": "tsx scripts/tenders-mail.ts",
     "feeds": "tsx scripts/feeds.ts",
+    "poc": "tsx scripts/poc.ts",
     "enrich:requests": "tsx scripts/enrich-requests.ts",
     "drafts:requests": "tsx scripts/draft-requests.ts",
     "opps": "tsx scripts/opps.ts",
