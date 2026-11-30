@@ -112,6 +112,16 @@ export function industryMap(pack: Pack): IndustryWiring[] {
     if (offList.size) warnings.push(`its plays name buyers it doesn't list (industries.yaml buyers): ${[...offList].map(([t, ids]) => `"${t}" (${ids.length} play${ids.length === 1 ? "" : "s"})`).join(", ")}`);
     const loose = plays.filter((p) => !p.scoped).map((p) => p.id);
     if (loose.length && Object.values(pack.plays.plays).some((p) => p.industries.length)) warnings.push(`unscoped plays can fire here: ${loose.join(", ")}`);
+    // counts no signal of its own: a beneficiary only (opportunities.yaml rosters), never a digest lead, so the digest's
+    // plays, offers, modules and lists don't apply; it needs a roster that finds its companies instead
+    const beneficiaryOnly = !!counts && !counts.length;
+    if (beneficiaryOnly) {
+      const rosters = Object.values(pack.opportunities.rosters).filter((r) => "segment" in r && r.segment === seg);
+      if (!rosters.length) warnings.push("counts no signals and no opportunities roster lists it: nothing ever makes it a lead");
+      out.push({ segment: seg, label: ind.label, regions: ind.regions ?? pack.icp.hard_filters.regions_any, teamSize: ind.team_size ?? pack.icp.hard_filters.team_size, buyers: ind.buyers,
+        counts, feeds: feeding, general, imported, plays, free: [], paid: [], digestList: null, warnings });
+      continue;
+    }
     const caps = capabilitiesFor(pack, seg);
     const free = caps.filter((c) => c.free).map((c) => c.id), paid = caps.filter((c) => !c.free).map((c) => c.id);
     const judged = pack.signals.score.mode === "judged";
@@ -147,7 +157,21 @@ export function packWarnings(pack: Pack): string[] {
 /** The map as text (pnpm pack:map). */
 export function formatIndustryMap(pack: Pack): string {
   const lines: string[] = [];
+  const cfg = pack.opportunities;
   for (const w of industryMap(pack)) {
+    if (w.counts && !w.counts.length) {
+      // a beneficiary only: its companies come from rosters, its leads from the opportunities that read their events
+      lines.push(`\n${w.segment}: ${w.label}  (${w.regions.join(", ") || "any region"}; ${w.teamSize.min}-${w.teamSize.max} people)  → opportunity leads (beneficiary only)`);
+      lines.push(`  buyers   ${w.buyers.join(" | ") || "(default order)"}`);
+      for (const [rid, r] of Object.entries(cfg.rosters).filter(([, r]) => "segment" in r && r.segment === w.segment)) {
+        const ops = Object.entries(cfg.opportunities).filter(([, o]) => o.roster === rid);
+        const src = r.kind === "company_search" ? `${r.queries.length} searches${r.places.length ? ` + ${r.places.length} Maps` : ""}` : r.kind;
+        lines.push(`  roster   ${rid}: ${r.label} (${src})`);
+        for (const [oid, o] of ops) lines.push(`    → ${oid}${o.kind !== "usaspending_expiring" && o.events_from ? ` (events from ${o.events_from}, plus routed needs)` : ""}`);
+      }
+      for (const x of w.warnings) lines.push(`  ⚠ ${x}`);
+      continue;
+    }
     lines.push(`\n${w.segment}: ${w.label}  (${w.regions.join(", ") || "any region"}; ${w.teamSize.min}-${w.teamSize.max} people)  → ${w.digestList ?? "NOT IN ANY DIGEST LIST"}`);
     lines.push(`  buyers   ${w.buyers.join(" | ") || "(default order)"}`);
     lines.push(`  counts   ${w.counts ? w.counts.join(", ") : "every signal type"}`);

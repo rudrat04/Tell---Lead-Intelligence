@@ -44,6 +44,17 @@ describe("industry map (pack:map)", () => {
     expect(m.pharma!.warnings.join()).toMatch(/counts every signal type/);
     expect(m.pharma!.warnings.join()).toMatch(/unscoped plays can fire here/);
   });
+  it("an industry that counts no signals is a beneficiary only: it needs a roster, not plays or a digest list", async () => {
+    const without = await pack((p) => { p.icp.industries = { ...p.icp.industries, cranes: ind("Cranes", []) }; });
+    expect(packWarnings(without).filter((w) => w.startsWith("cranes:"))).toEqual(["cranes: counts no signals and no opportunities roster lists it: nothing ever makes it a lead"]);
+    const withRoster = await pack((p) => {
+      p.icp.industries = { ...p.icp.industries, cranes: ind("Cranes", []) };
+      p.icp.hard_filters.industries_any = [...p.icp.hard_filters.industries_any, "Cranes"];
+      p.icp.segment_map = { ...p.icp.segment_map, Cranes: "cranes" };
+      p.opportunities.rosters = { ...p.opportunities.rosters, crane_makers: { kind: "company_search", label: "Crane makers", segment: "cranes", regions: ["India"], queries: ["crane maker India"], places: ["crane maker near Chakan"] } };
+    });
+    expect(packWarnings(withRoster).filter((w) => w.startsWith("cranes:"))).toEqual([]);
+  });
   it("a niche source writing a signal its industry doesn't count is wasted lookups", async () => {
     const p = await pack((p) => {
       p.icp.industries = { pharma: ind("Pharma", ["anda_approved"]) };

@@ -6,13 +6,14 @@ import type { LlmClient } from "./post.js";
  * work is, how far along it is (early / committed / buying), and what it must now BUY FROM OTHER COMPANIES, each need
  * quoted and given the supplier's industry. Code keeps only what the quotes prove: a quote not in the text sinks the
  * event, a need the company supplies itself or that only a peer of the company would sell is dropped. One event can
- * hold needs for several industries (a new plant: machinery, cleanrooms, transport, staffing).
+ * hold needs for several industries (a new plant: machinery, cleanrooms, transport, cranes).
  */
 
 export const STAGES = ["early", "committed", "buying"] as const;
 /** bump when the prompt or the checks change: cached checks of an older version are made again */
-export const EVENT_CHECK_VERSION = 5;
-/** the oldest version whose rows still stand until they are checked again (v5 only added the public-body fields) */
+export const EVENT_CHECK_VERSION = 6;
+/** the oldest version whose rows still stand until they are checked again (v5 only added the public-body fields; v6
+ *  only re-checks live events with a larger list of supplier groups, so their needs can name the new ones) */
 export const EVENT_CHECK_FALLBACK_VERSION = 4;
 export type Stage = (typeof STAGES)[number];
 export const stageRank = (s: Stage | null | undefined) => (s ? STAGES.indexOf(s) + 1 : 0);

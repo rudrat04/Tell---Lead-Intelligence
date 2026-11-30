@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadFixturePack } from "@tell/config";
 import { validateAnalysis, validateJudged, type AnalystInput } from "@tell/extract";
-import { listReady, gateEvent } from "@tell/pipeline";
+import { listReady, gateEvent, tradesFrom } from "@tell/pipeline";
 import { validateEventCheck } from "@tell/extract";
 import { matchEvent, entityKey, type OppEvent } from "@tell/intel";
 import { classifyJob, compileRoles, compileGigRules, gigVerdict, gate1, gate1Rules, looksLikeStaffing, critic, buildEvidence, scoreAccount, type JobRow, type SignalRow, type Evidence } from "@tell/intel";
@@ -174,6 +174,19 @@ describe("golden sets", () => {
     const positives = rows.filter((r) => r.expect);
     const recall = positives.filter((r) => gate1(r.text, g.never, g.required).pass).length / positives.length;
     expect(recall).toBeGreaterThanOrEqual(0.95);
+    expect(failures).toEqual([]);
+  });
+
+  it("trade exclusion: needs the operator doesn't sell to (staffing) never become a trade", () => {
+    type Row = { need: { what: string; supplier: string; industry: string }; expect: "blocked" | "trade"; note: string };
+    const p = { meta: { regions: ["India"] }, opportunities: { min_stage: "early", exclude_entity_industries: [], exclude_supplier_industries: ["staffing"], rosters: {},
+      exclude_supplier: "(?i)staffing|recruit|manpower|placement|executive search|talent acquisition|contract labou?r|security (agency|guards)|housekeeping" } } as unknown as Pack;
+    const failures = report("trade exclusion", load<Row>("trade-exclusion.jsonl").map((r) => {
+      const check = { verdict: "ok", happened: "h", quote: "q", entitySells: "steel", entityIndustry: "manufacturing", where: "India", stage: "committed", stageQuote: "s", reason: "", source: "article",
+        needs: [{ ...r.need, quote: "q", group: null }] } as unknown as Parameters<typeof tradesFrom>[0][number]["check"];
+      const got = tradesFrom([{ check, eventRegion: null }], p).length ? "trade" : "blocked";
+      return { ok: got === r.expect, label: `${r.note}: got ${got}` };
+    }));
     expect(failures).toEqual([]);
   });
 

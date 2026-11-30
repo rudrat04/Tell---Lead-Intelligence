@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { loadFixturePack, OpportunitySchema } from "@tell/config";
 import { domainLists } from "@tell/people";
-import { newsEvents, searchMembers, isLive, eventsOpp, rosterRecords, storedGeneral } from "./opportunities.js";
+import { newsEvents, searchMembers, placesMembers, isLive, eventsOpp, rosterRecords, storedGeneral } from "./opportunities.js";
 
 const NOW = new Date("2026-11-21T00:00:00Z");
 const newsOpp = OpportunitySchema.parse({
@@ -49,6 +49,20 @@ describe("company search rosters", () => {
     ], r as never, "q", domainLists(pack.domains));
     expect(ms.map((m) => m.name)).toEqual(["Fabrikam Machines"]);
     expect(ms[0]!.facts).toMatchObject({ region: "India", website: "https://fabrikam-machines.example", found: "q" });
+  });
+  it("Maps places become members only with their own website, never a directory, social page or foreign site", async () => {
+    const pack = await loadFixturePack();
+    const r = { regions: ["India"], exclude: "(?i)rental" };
+    const ms = placesMembers([
+      { name: "Contoso Cranes", website: "https://www.contoso-cranes.in/contact", address: "Plot 4, MIDC" },
+      { name: "Contoso Cranes", website: "contoso-cranes.in", address: "Plot 4, MIDC" },
+      { name: "Fabrikam Hoists", website: null, address: "Shed 9" },
+      { name: "Northwind Lifting", website: "https://www.facebook.com/northwind", address: "x" },
+      { name: "Litware Cranes", website: "https://litware-cranes.de", address: "x" },
+      { name: "Tailspin Crane Rental", website: "https://tailspin.example", address: "x" },
+    ], r as never, "crane manufacturer near Chakan", domainLists(pack.domains));
+    expect(ms.map((m) => m.name)).toEqual(["Contoso Cranes"]);
+    expect(ms[0]!.facts).toMatchObject({ region: "India", website: "https://contoso-cranes.in", found: "crane manufacturer near Chakan" });
   });
   it("roster records carry the company's own website and region for the resolvers", () => {
     const [rec] = rosterRecords("r", { kind: "company_search", segment: "b2b", regions: ["India"] } as never, [{ name: "Fabrikam Machines", facts: { region: "India", website: "https://fabrikam.example", evidence: [] } as never }], NOW);

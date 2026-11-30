@@ -828,6 +828,10 @@ const SearchRosterSchema = z.object({
   must: pattern.optional(),
   exclude: pattern.optional(),
   results_per_query: z.number().int().min(1).max(25).default(10),
+  /** Google Maps searches too ("crane manufacturer near Chakan"): owner-run firms a company search misses. Only places
+   *  that list their own website count (`must` / `exclude` on the name and site); Serper places, else
+   *  Google Places within sources.niche.maps.google_per_month; opportunities.places_per_day a day; same refresh_days */
+  places: z.array(z.string().min(5)).default([]),
   /** each query is searched again after this many days */
   refresh_days: z.number().int().min(1).default(90),
   per_run: z.number().int().min(0).max(200).default(30),
@@ -901,6 +905,9 @@ const GeneralOpp = {
   /** the event's fact-checked stage this opportunity needs at least (early: plans, land, MoUs; committed: approvals,
    *  funding, construction, orders; buying: open tenders, RFQs, hiring drives); unset = opportunities.min_stage */
   min_stage: z.enum(["early", "committed", "buying"]).optional(),
+  /** industries this opportunity monitors although opportunities.exclude_entity_industries leaves them out (office
+   *  fit-out: the companies leasing offices are mostly tech companies) */
+  allow_entity_industries: z.array(z.string()).default([]),
 };
 
 const NewsOppSchema = z.object({
@@ -973,11 +980,17 @@ export const OpportunitiesSchema = z.object({
   news_per_day: z.number().int().min(0).max(100).default(10),
   /** Exa company searches a day for company_search rosters (usage_daily "exa_roster"; queries rotate) */
   search_per_day: z.number().int().min(0).max(100).default(8),
+  /** Maps searches a day for company_search rosters' `places` (usage_daily "places_roster"; queries rotate) */
+  places_per_day: z.number().int().min(0).max(100).default(10),
   /** the lowest fact-checked stage a news / signal event may have to be a lead (see GeneralOpp.min_stage) */
   min_stage: z.enum(["early", "committed", "buying"]).default("early"),
   /** signals whose company is in one of these industries are not monitored (IT / tech: the operator works blue-collar
    *  industries); the companies that benefit can be in any industry */
   exclude_entity_industries: z.array(z.string()).default([]),
+  /** needs whose supplier is in one of these industries, or whose supplier words match `exclude_supplier`, are never a
+   *  lead and never a trade (a business line the operator doesn't sell to: staffing for a plant hiring drive) */
+  exclude_supplier_industries: z.array(z.string()).default([]),
+  exclude_supplier: pattern.optional(),
   /** trades (pipeline/trades.ts): a verified need no roster covers becomes its own supplier search ("beverage filling
    *  line maker in India"), so any business that benefits can be found, not only the rosters' members */
   trades: z.object({
@@ -1101,7 +1114,7 @@ export const PackSchema = z.object({
   gigs: GigsSchema.default({ enabled: false, match_any: [], exclude: [], contract_any: [], locations_allowed: [], max_age_days: 14, max_in_digest: 8, sources: { remoteok: true, himalayas: true, yc: true, hn_hiring_thread: true } }),
   capabilities: CapabilitiesSchema.default({ capabilities: [] }),
   modules: ModulesSchema.default({ modules: [] }),
-  opportunities: OpportunitiesSchema.default({ enabled: false, window_days: 60, max_leads: 10, min_score: 0, pool_multiplier: 2, redeliver_after_days: 30, max_people_searches: 20, max_per_opportunity: 2, news_per_day: 10, search_per_day: 8, min_stage: "early", exclude_entity_industries: [],
+  opportunities: OpportunitiesSchema.default({ enabled: false, window_days: 60, max_leads: 10, min_score: 0, pool_multiplier: 2, redeliver_after_days: 30, max_people_searches: 20, max_per_opportunity: 2, news_per_day: 10, search_per_day: 8, places_per_day: 10, min_stage: "early", exclude_entity_industries: [], exclude_supplier_industries: [],
     trades: { enabled: true, buyers: ["Founder / CEO", "Head of Sales"], results_per_query: 10, refresh_days: 30, max_age_days: 45, per_run: 10 },
     signal_contacts: { enabled: true, titles: SIGNAL_CONTACT_TITLES, patterns: SIGNAL_CONTACT_PATTERNS, per_run: 5, refresh_days: 30 }, rosters: {}, opportunities: {} }),
 }).superRefine((p, ctx) => {

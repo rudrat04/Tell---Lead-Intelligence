@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { inScope, type Pack, type OpportunityDef, type Roster } from "@tell/config";
+import { inScope, toRegex, type Pack, type OpportunityDef, type Roster } from "@tell/config";
 import { stageRank, type EventCheck, type EventNeed } from "@tell/extract";
 import { getDb, needTrades, sql } from "@tell/db";
 
@@ -35,6 +35,13 @@ export function supplierOverlap(a: string, b: string): { shared: number; ratio: 
 /** a trade's supplier kind from its roster label ("Battery energy storage integrator (India)") */
 export const tradeSupplier = (label: string) => label.replace(/\s*\([^)]*\)\s*$/, "").trim();
 
+/** Needs the operator doesn't sell to (pure): the supplier's industry is in opportunities.exclude_supplier_industries,
+ *  or its supplier / what words match opportunities.exclude_supplier. Such a need is never a trade and never a lead. */
+export function supplierBlocked(cfg: Pick<Pack["opportunities"], "exclude_supplier_industries" | "exclude_supplier">): (n: { industry: string; supplier: string; what?: string }) => boolean {
+  const re = cfg.exclude_supplier ? toRegex(cfg.exclude_supplier) : null, inds = new Set(cfg.exclude_supplier_industries ?? []);
+  return (n) => inds.has(n.industry) || (!!re && (re.test(n.supplier) || (!!n.what && re.test(n.what))));
+}
+
 /** A need's trade id, in the place the work is (pure). Empty supplier words = no trade. */
 export function tradeId(n: Pick<EventNeed, "supplier" | "industry">, where: string): string | null {
   const k = normSupplier(n.supplier);
@@ -54,11 +61,13 @@ export interface TradeRow { id: string; supplier: string; industry: string; regi
  *  covers (the check named it, and it serves that place) left to that roster. */
 export function tradesFrom(checks: { check: EventCheck; eventRegion: string | null }[], pack: Pack): Omit<TradeRow, "lastSeenAt">[] {
   const cfg = pack.opportunities, scope = pack.meta.regions, out = new Map<string, Omit<TradeRow, "lastSeenAt">>();
+  const blocked = supplierBlocked(cfg);
   for (const { check: c, eventRegion } of checks) {
     if (c.verdict !== "ok" || stageRank(c.stage) < stageRank(cfg.min_stage) || cfg.exclude_entity_industries.includes(c.entityIndustry)) continue;
     const where = c.where ?? eventRegion;
     if (!where || !inScope(scope, [where])) continue;
     for (const n of c.needs) {
+      if (blocked(n)) continue;
       const named = n.group ? cfg.rosters[n.group] : undefined;
       if (named && named.kind !== "usaspending_awardees" && named.regions.includes(where)) continue; // that roster covers it
       const supplier = cleanSupplier(n.supplier);
@@ -99,14 +108,15 @@ export function withTrades(pack: Pack, trades: TradeRow[]): Pack {
   const titles = new Set(pack.icp.personas.map((p) => p.title));
   const buyers = cfg.trades.buyers.filter((b) => titles.has(b));
   const rosters: Record<string, Roster> = { ...cfg.rosters }, opportunities: Record<string, OpportunityDef> = { ...cfg.opportunities };
+  const blocked = supplierBlocked(cfg);
   for (const t of trades) {
-    if (rosters[t.id] || opportunities[t.id]) continue;
+    if (rosters[t.id] || opportunities[t.id] || blocked(t)) continue; // a stored trade the pack now excludes stays out
     const segment = industries[t.industry] && !industries[t.industry]!.excluded ? t.industry : "auto";
     const label = `${cap(t.supplier)} (${t.region})`;
-    rosters[t.id] = { kind: "company_search", label, segment, regions: [t.region], queries: [`${t.supplier} in ${t.region}`],
+    rosters[t.id] = { kind: "company_search", label, segment, regions: [t.region], queries: [`${t.supplier} in ${t.region}`], places: [],
       results_per_query: cfg.trades.results_per_query, refresh_days: cfg.trades.refresh_days, per_run: cfg.trades.per_run } as Roster;
     opportunities[t.id] = { kind: "signals", label, roster: t.id, buyers, angle: `The signal makes the company buy what they sell: ${t.what}.`, follow: "", refresh_days: 7,
-      max_age_days: cfg.trades.max_age_days, beneficiary_regions: [], keywords: [], verify: true, types: [], entity_segments: [], entity_regions: [] } as OpportunityDef;
+      max_age_days: cfg.trades.max_age_days, beneficiary_regions: [], keywords: [], verify: true, types: [], entity_segments: [], entity_regions: [], allow_entity_industries: [] } as OpportunityDef;
   }
   return { ...pack, opportunities: { ...cfg, rosters, opportunities } };
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Pack } from "@tell/config";
 import type { EventCheck } from "@tell/extract";
-import { normSupplier, tradeId, tradesFrom, withTrades, cleanSupplier } from "./trades.js";
+import { normSupplier, tradeId, tradesFrom, withTrades, cleanSupplier, supplierBlocked } from "./trades.js";
 import { gateEvent } from "./event-checks.js";
 
 const US = "United States of America";
@@ -45,6 +45,18 @@ describe("trades: any business a verified need asks for", () => {
     ], pack);
     expect(got.map((t) => t.supplier)).toEqual(["cold chain transport company"]);
   });
+  it("an excluded supplier is never a trade, and a stored one doesn't come back as a roster", () => {
+    const p = { ...pack, opportunities: { ...pack.opportunities, exclude_supplier_industries: ["staffing"], exclude_supplier: "(?i)staffing|manpower|recruit" } } as unknown as Pack;
+    const blocked = supplierBlocked(p.opportunities);
+    expect(blocked({ supplier: "manpower agency", industry: "other" })).toBe(true);
+    expect(blocked({ supplier: "talent partner", industry: "staffing" })).toBe(true);
+    expect(blocked({ supplier: "EOT crane maker", industry: "manufacturing", what: "cranes for the melt shop" })).toBe(false);
+    const n = { what: "800 workers", supplier: "manpower agency", industry: "other", quote: "q", group: null };
+    expect(tradesFrom([{ check: check({ needs: [n] }), eventRegion: null }], p)).toEqual([]);
+    const id = tradeId(n, "India")!;
+    const got = withTrades(p, [{ id, supplier: n.supplier, industry: n.industry, region: "India", what: n.what, lastSeenAt: new Date() }]);
+    expect(got.opportunities.rosters[id]).toBeUndefined();
+  });
   it("a trade becomes a roster and an opportunity, gated to exactly the needs that named it", () => {
     const n = { what: "chilled transport of finished drinks", supplier: "cold chain transport company", industry: "logistics", quote: "q", group: null };
     const id = tradeId(n, "India")!;
@@ -52,6 +64,9 @@ describe("trades: any business a verified need asks for", () => {
     const r = p.opportunities.rosters[id]!, op = p.opportunities.opportunities[id]!;
     expect(r).toMatchObject({ kind: "company_search", segment: "logistics", regions: ["India"], queries: ["cold chain transport company in India"] });
     expect(op).toMatchObject({ kind: "signals", roster: id, buyers: ["Founder / CEO", "Head of Sales"], types: [] });
+    // every field the ranking reads off an opportunity is there (the trade is built by hand, not by the schema)
+    expect(op).toMatchObject({ allow_entity_industries: [], beneficiary_regions: [], keywords: [] });
+    expect(r).toMatchObject({ places: [] });
     const other = { ...n, what: "warehouse racks", supplier: "storage racking maker", industry: "manufacturing" };
     const g = gateEvent(check({ needs: [other, n] }), op as Parameters<typeof gateEvent>[1], r, "India", "early", null, id);
     expect(g.ok && g.need.what).toBe("chilled transport of finished drinks");

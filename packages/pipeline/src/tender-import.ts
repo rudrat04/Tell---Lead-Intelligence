@@ -88,7 +88,7 @@ export function tenderText(t: TenderRow, region: string, source = "a tender list
 export function withTenderImports(pack: Pack): Pack {
   if (pack.opportunities.opportunities[TENDER_IMPORT_OPP]) return pack;
   const op = { kind: "signals", label: "Tenders (your imports)", buyers: [], angle: "A public tender from your own portal export: bid on it, or sell to whoever wins it.", follow: "",
-    refresh_days: 7, max_age_days: 120, beneficiary_regions: [], keywords: [], verify: true, types: [], entity_segments: [], entity_regions: [] } as unknown as OpportunityDef;
+    refresh_days: 7, max_age_days: 120, beneficiary_regions: [], keywords: [], verify: true, types: [], entity_segments: [], entity_regions: [], allow_entity_industries: [] } as unknown as OpportunityDef;
   return { ...pack, opportunities: { ...pack.opportunities, opportunities: { ...pack.opportunities.opportunities, [TENDER_IMPORT_OPP]: op } } };
 }
 

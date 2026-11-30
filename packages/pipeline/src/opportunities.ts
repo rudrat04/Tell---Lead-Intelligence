@@ -3,7 +3,7 @@ import { SET_ASIDE_CODES, toRegex, inScope, type Pack, type Roster, type Opportu
 import { searchJSearch, jsearchProvider, type JSearchJob, type JSearchQuery } from "@tell/watchers";
 import { monthUsed, countRequest } from "./discover-jsearch.js";
 import { looksLikeStaffing } from "@tell/intel";
-import { searchFedAwards, companyKey, samWebsitesByUei, SAM_UEIS_PER_REQUEST, exaCompanySearch, serperNews, companyFromHeadline, type FedAward, type CompanyHit, type NewsItem } from "@tell/watchers";
+import { searchFedAwards, companyKey, samWebsitesByUei, SAM_UEIS_PER_REQUEST, exaCompanySearch, serperNews, companyFromHeadline, googlePlaces, serperPlaces, type FedAward, type CompanyHit, type NewsItem, type PlaceHit } from "@tell/watchers";
 import { registrableDomain, domainLists } from "@tell/people";
 import { regionName } from "./niche.js";
 import { profileLine } from "./company-facts.js";
@@ -13,7 +13,7 @@ import {
   type MemberFacts, type OppEvent, type BeneficiaryScore, type GeneralEvent, type ScoredMatch,
 } from "@tell/intel";
 import type { Contact } from "@tell/people";
-import { getDb, accounts, companySeeds, deliveries, marketEvents, rosterMembers, opportunityMatches, and, eq, inArray, sql } from "@tell/db";
+import { getDb, accounts, companySeeds, deliveries, marketEvents, rosterMembers, opportunityMatches, usageDaily, and, eq, inArray, sql } from "@tell/db";
 import { persistNicheRecords, type NicheRecord, type NicheResult } from "./niche.js";
 import { contactsFor } from "./contacts.js";
 import { attachEmails } from "./emails.js";
@@ -32,7 +32,7 @@ import { watchTenders, tendersToWatch, runAwardWatch, type AwardWatchDeps } from
 import { withTenderImports } from "./tender-import.js";
 import { explainLead } from "@tell/extract";
 import { eventChecks, gte } from "@tell/db";
-import { tradeId, isTrade, tradesFrom, upsertTrades, activeTrades, withTrades } from "./trades.js";
+import { tradeId, isTrade, tradesFrom, upsertTrades, activeTrades, withTrades, supplierBlocked } from "./trades.js";
 import { fitChecks } from "@tell/db";
 
 /**
@@ -40,7 +40,7 @@ import { fitChecks } from "@tell/db";
  * benefit from it. Event kinds: usaspending_expiring (a federal contract ending = a recompete for other contractors),
  * news (headlines: a plant, land, mass hiring, layoffs, a new leader, a new hospital; the company in the headline is
  * never resolved), signals (what the sources already collect: funding, approvals, permits, importers). Roster kinds:
- * usaspending_awardees, company_search (Exa company search: machinery makers, staffing firms, customs brokers ...),
+ * usaspending_awardees, company_search (Exa company search: machinery makers, crane makers, customs brokers ...),
  * import (your list).
  *   1. roster   past winners per NAICS code (and set-aside family) from USASpending, refreshed every refresh_days;
  *               names resolve to websites through the niche resolvers (free ways first, Exa inside its budget)
@@ -141,9 +141,12 @@ type Fetch = typeof searchFedAwards;
 
 /** Refresh a roster when due: federal awardees from USASpending, company_search from Exa (queries rotate inside
  *  search_per_day), import rosters only through `pnpm opps import`. Members keep their resolution status. */
-export async function refreshRoster(id: string, r: Roster, opts: { now?: Date; fetch?: Fetch; force?: boolean; pack?: Pack; search?: (q: string, n: number) => Promise<CompanyHit[]>; usage?: UsageStore } = {}): Promise<{ refreshed: boolean; awards: number; members: number }> {
+export async function refreshRoster(id: string, r: Roster, opts: { now?: Date; fetch?: Fetch; force?: boolean; pack?: Pack; search?: (q: string, n: number) => Promise<CompanyHit[]>; places?: PlacesSearch; usage?: UsageStore } = {}): Promise<{ refreshed: boolean; awards: number; members: number }> {
   if (r.kind === "usaspending_awardees") return refreshFedRoster(id, r, opts);
-  if (r.kind === "company_search" && opts.pack) return refreshSearchRoster(id, r, opts.pack, opts);
+  if (r.kind === "company_search" && opts.pack) {
+    const [a, b] = [await refreshSearchRoster(id, r, opts.pack, opts), await refreshPlacesRoster(id, r, opts.pack, opts)];
+    return { refreshed: a.refreshed || b.refreshed, awards: a.awards + b.awards, members: a.members + b.members };
+  }
   return { refreshed: false, awards: 0, members: 0 };
 }
 
@@ -198,6 +201,65 @@ async function refreshSearchRoster(id: string, r: Extract<Roster, { kind: "compa
     const ms = searchMembers(found, r, q, lists);
     await upsertGeneral(id, ms, now);
     await markQuery(`roster-query:${id}`, q, now);
+    members += ms.length;
+  }
+  return { refreshed: due.length > 0, awards: hits, members };
+}
+
+type SearchRoster = Extract<Roster, { kind: "company_search" }>;
+export type PlacesSearch = (q: string, region: string) => Promise<PlaceHit[]>;
+
+/** A company_search roster's Maps results -> members (pure; exported for tests): a listed website that is a company's own (no directories,
+ *  marketplaces, social pages or free mail), on the roster's region's country domain or a generic one, `must` / not
+ *  `exclude` on the name and the site. The place's own name, never a guess; resolution proves the site. */
+export function placesMembers(hits: PlaceHit[], r: Pick<SearchRoster, "regions" | "must" | "exclude">, q: string, lists: ReturnType<typeof domainLists>): { key: string; name: string; facts: MemberFacts; priority: number }[] {
+  const must = r.must ? toRegex(r.must) : null, exclude = r.exclude ? toRegex(r.exclude) : null, region = r.regions[0]!;
+  const out = new Map<string, { key: string; name: string; facts: MemberFacts; priority: number }>();
+  for (const h of hits) {
+    const domain = h.website ? registrableDomain(/^https?:/i.test(h.website) ? h.website : `https://${h.website}`) : null;
+    if (!domain || !h.name.trim() || lists.neverCompany.has(domain) || lists.freeMail.has(domain) || foreignDomain(domain, region)) continue;
+    if (/indiamart|tradeindia|justdial|alibaba|linkedin|facebook|instagram|google|wixsite|blogspot|business\.site|yelp|sulekha|exportersindia/i.test(domain)) continue;
+    const text = `${h.name} ${domain}`;
+    if ((must && !must.test(text)) || (exclude && exclude.test(text))) continue;
+    const key = companyKey(h.name);
+    if (key.length < 3 || out.has(key)) continue;
+    out.set(key, { key, name: h.name.trim(), priority: 1, facts: generalFacts({ description: null, region, found: q, website: `https://${domain}` }) });
+  }
+  return [...out.values()];
+}
+
+/** Serper places, else Google Places within its monthly cap (shared with the niche Maps lookups). */
+function placesClient(pack: Pack, usage: UsageStore, now: Date): PlacesSearch | null {
+  const cfg = pack.sources.niche.maps, google = process.env.GOOGLE_MAPS_API_KEY, serper = process.env.SERPER_API_KEY;
+  if (!cfg.enabled || (!google && !serper)) return null;
+  const month = now.toISOString().slice(0, 7);
+  const used = async () => Number((await getDb().select({ n: sql<number>`coalesce(sum(${usageDaily.used}), 0)` }).from(usageDaily)
+    .where(and(eq(usageDaily.service, "google_places"), sql`${usageDaily.day}::text like ${`${month}%`}`)))[0]?.n ?? 0);
+  return async (q, region) => {
+    const code = region === "India" ? "IN" : "US";
+    // Serper first: the Google Places month (google_per_month) is the niche record lookups' (it ran out in Nov 2026)
+    if (serper) return serperPlaces(serper, q, code.toLowerCase());
+    if (google && (await used()) < cfg.google_per_month) { await usage.addSpend("google_places", 1, cfg.google_per_month); return googlePlaces(google, q, code); }
+    return [];
+  };
+}
+
+async function refreshPlacesRoster(id: string, r: SearchRoster, pack: Pack, opts: { now?: Date; force?: boolean; places?: PlacesSearch; usage?: UsageStore }): Promise<{ refreshed: boolean; awards: number; members: number }> {
+  const now = opts.now ?? new Date(), usage = opts.usage ?? neonUsage(), cap = pack.opportunities.places_per_day;
+  const search = opts.places ?? placesClient(pack, usage, now);
+  if (!r.places?.length || !search || !cap) return { refreshed: false, awards: 0, members: 0 };
+  const due = opts.force ? r.places : await dueQueries(`roster-places:${id}`, r.places, r.refresh_days, now);
+  const lists = domainLists(pack.domains);
+  let hits = 0, members = 0;
+  for (const q of due) {
+    if ((await usage.spentToday("places_roster")) >= cap) break;
+    await usage.addSpend("places_roster", 1, cap);
+    let found: PlaceHit[];
+    try { found = await search(q, r.regions[0]!); } catch { continue; }
+    hits += found.length;
+    const ms = placesMembers(found, r, q, lists);
+    await upsertGeneral(id, ms, now);
+    await markQuery(`roster-places:${id}`, q, now);
     members += ms.length;
   }
   return { refreshed: due.length > 0, awards: hits, members };
@@ -570,8 +632,8 @@ export async function matchOpportunity(id: string, op: OpportunityDef, pack: Pac
 
 /**
  * One signal, several businesses: events another opportunity collected whose fact-check names a need this roster's
- * trade serves (a new API plant: machinery for the machinery makers, cleanrooms for the HVAC firms, workers for the
- * staffing agencies). Only checked events (verdict ok) travel, each once, while live under its own opportunity; the
+ * trade serves (a new API plant: machinery for the machinery makers, cleanrooms for the HVAC firms, cranes for the
+ * crane makers). Only checked events (verdict ok) travel, each once, while live under its own opportunity; the
  * ranking gate still checks stage, place and peer for every company.
  */
 async function crossEvents(id: string, op: Exclude<OpportunityDef, { kind: "usaspending_expiring" }>, pack: Pack, ownUrls: Set<string>, now: Date): Promise<(typeof marketEvents.$inferSelect)[]> {
@@ -791,6 +853,7 @@ export async function gateLeads(cands: OppLead[], pack: Pack, opts: { now: Date;
   const { checks, made } = await eventChecksFor(toCheck, pack, { now: opts.now, write: opts.write, ...(opts.deps ? { deps: opts.deps } : {}) });
   const dropped: NonNullable<OppRunStats["eventDropped"]> = {};
   const out: OppLead[] = [];
+  const blocked = supplierBlocked(cfg);
   for (const c of cands) {
     const op = general(c);
     if (!op) { out.push(c); continue; }
@@ -798,7 +861,8 @@ export async function gateLeads(cands: OppLead[], pack: Pack, opts: { now: Date;
     if (!roster) continue;
     const kept: OppLead["events"] = [];
     for (const e of c.events.slice(0, EVENTS_GATED)) {
-      const ck = checks.get(e.url), g = gateEvent(ck, op, roster, c.account.region, cfg.min_stage, e.region ?? null, op.roster, cfg.exclude_entity_industries, opts.now);
+      const raw = checks.get(e.url), ck = raw && { ...raw, needs: raw.needs.filter((n) => !blocked(n)) };
+      const g = gateEvent(ck, op, roster, c.account.region, cfg.min_stage, e.region ?? null, op.roster, cfg.exclude_entity_industries.filter((i) => !(op.allow_entity_industries ?? []).includes(i)), opts.now);
       if (!g.ok) { dropped[g.why] = (dropped[g.why] ?? 0) + 1; continue; }
       kept.push({ ...e, strength: STAGE_STRENGTH[g.stage], need: g.need, stage: g.stage, happened: ck!.happened, stageQuote: ck!.stageQuote, factQuote: ck!.quote, entitySells: ck!.entitySells, gov: ck!.gov ?? null,
         reasons: [...e.reasons.filter((r) => r.startsWith("based in")), `they will need ${g.need.what}`, `stage: ${g.stage}${ck!.stageQuote ? ` ("${ck!.stageQuote}")` : ""}`] });

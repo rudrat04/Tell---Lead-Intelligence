@@ -98,6 +98,23 @@ export const SOURCE_POLICY: Record<string, SourcePolicy> = {
   cppp: { enabled: false, allowedMappings: [], note: "captcha on search" },
   parivesh: { enabled: false, allowedMappings: [], note: "JS app + captcha" },
   rera: { enabled: false, allowedMappings: [], note: "state portals use captchas" },
+  // Public records for plant, pharma and trade signals (robots.txt checked Nov 30 2026). None is fetched yet: each
+  // needs its terms / website policy read and an adapter of its own. Until then their signals come from news
+  // collectors, tender mail and your own exports (pnpm niche import / pnpm opps tenders).
+  //   robots allow (terms still to read): pollution board consent pages (MPCB, KSPCB: Drupal defaults only), MIDC
+  //   (WordPress defaults), BIS (WordPress defaults), DGTR (Allow /), ICRA, CARE, CRISIL (bot-specific blocks only),
+  //   FDA Data Dashboard (compliance actions incl. warning letters; Crawl-delay 10, /content/ disallowed)
+  //   no robots.txt or unreachable (ask first): GPCB, TNPCB, GIDC, KIADB, CDSCO, NHAI, SEZ India
+  //   blocked: BSE (403 to automated clients), IREPS (Disallow: /), fda.gov pages (see openfda above)
+  spcb_consents: { enabled: false, allowedMappings: [], note: "robots allow (MPCB, KSPCB); terms unread; no adapter" },
+  industrial_allotments: { enabled: false, allowedMappings: [], note: "MIDC robots allow; GIDC / KIADB no robots.txt; terms unread" },
+  bis_qco: { enabled: false, allowedMappings: [], note: "robots allow; terms unread; no adapter" },
+  dgtr: { enabled: false, allowedMappings: [], note: "robots allow /; terms unread; no adapter" },
+  rating_rationales: { enabled: false, allowedMappings: [], note: "ICRA / CARE / CRISIL robots allow; terms unread (rating sites often forbid reuse)" },
+  fda_data_dashboard: { enabled: false, allowedMappings: [], note: "robots allow, crawl-delay 10; check its API terms before use" },
+  bse: { enabled: false, allowedMappings: [], note: "403 to automated clients" },
+  ireps: { enabled: false, allowedMappings: [], note: "robots.txt: Disallow /" },
+  sez_india: { enabled: false, allowedMappings: [], note: "unreachable (Nov 30 2026)" },
   fda_web: { enabled: false, allowedMappings: [], note: "fda.gov refuses automated requests (Akamai)" },
   hubspot_community: { enabled: false, allowedMappings: [], note: "terms page needs JS; HubSpot site terms bar robots" },
 };

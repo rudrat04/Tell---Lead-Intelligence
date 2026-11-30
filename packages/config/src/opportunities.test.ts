@@ -42,7 +42,7 @@ describe("news / signals opportunities", () => {
   it("events_from must name an opportunity that collects its own; signal types must exist; federal rosters only for contracts", async () => {
     const p = await base();
     p.opportunities = { enabled: true,
-      rosters: { fed_it: roster, search: { kind: "company_search", label: "S", segment: "b2b", regions: ["India"], queries: ["staffing company India"] } },
+      rosters: { fed_it: roster, search: { kind: "company_search", label: "S", segment: "b2b", regions: ["India"], queries: ["crane manufacturer India"] } },
       opportunities: {
         news: { kind: "news", label: "N", roster: "search", queries: ["pharma plant India"] },
         copy: { kind: "news", label: "C", roster: "search", events_from: "nope" },
