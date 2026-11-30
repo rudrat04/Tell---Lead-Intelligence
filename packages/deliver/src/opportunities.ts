@@ -52,7 +52,7 @@ export function followText(l: Pick<OppLead, "opportunity">): string {
   if (l.opportunity.follow) return l.opportunity.follow;
   return l.opportunity.kind === "usaspending_expiring"
     ? "A contract ending means the agency may buy this work again (a recompete). It is not a confirmed RFP: watch SAM.gov for a sources-sought or pre-solicitation notice."
-    : "These events can create work for companies like them; none of it is promised. Reach the company behind the event early, before its vendors are chosen.";
+    : "Send them this signal while it is fresh, before their competitors hear of it, and offer the system that finds signals like it for them. None of the work is promised.";
 }
 
 const DAY = 86_400_000;

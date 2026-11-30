@@ -22,7 +22,7 @@ import { attachSignalContacts, attachCustomerContacts, type SignalContactDeps, t
 import type { SignalPerson } from "@tell/intel";
 import { decisionPower } from "./reach.js";
 import { domainContacts } from "./waterfall.js";
-import { serperPeople, companyReach, type CompanyReach } from "./company-reach.js";
+import { serperPeople, companyReach, reachText, type CompanyReach } from "./company-reach.js";
 import { readSite, type SitePage } from "@tell/watchers";
 import { HaikuClient, checkFit, STAGE_STRENGTH, stageRank, needFor, EVENT_CHECK_FALLBACK_VERSION, type FitVerdict, type LlmClient, type EventNeed, type Stage } from "@tell/extract";
 import { eventChecksFor, gateEvent, type EventCheckDeps, type EventToCheck, type GateResult } from "./event-checks.js";
@@ -827,7 +827,8 @@ export async function explainLeads(leads: OppLead[], opts: { llm?: (LlmClient & 
     if (!e || l.opportunity.kind === "usaspending_expiring") continue;
     const before = llm.spent ?? 0;
     l.explain = await explainLead(llm, { company: l.account.name ?? l.account.domain, description: l.account.description, signal: e.happened || e.quote, entity: l.signalEntity ?? e.entityName,
-      stage: e.stage ?? null, need: e.need?.what ?? null, proof: l.proof?.quote ?? null, reasons: e.reasons.filter((r) => !r.startsWith("their site:") && !r.startsWith("stage:")), opportunity: l.opportunity.label }).catch(() => null);
+      stage: e.stage ?? null, need: e.need?.what ?? null, proof: l.proof?.quote ?? null, reasons: e.reasons.filter((r) => !r.startsWith("their site:") && !r.startsWith("stage:")), opportunity: l.opportunity.label,
+      reach: l.contact ? `${l.contact.person.name}${l.contact.person.role ? `, ${l.contact.person.role}` : ""}` : l.companyReach ? reachText(l.companyReach) || null : null }).catch(() => null);
     if (llm.spent != null) await usage.addSpend("haiku_explain", llm.spent - before, cap);
     if (l.explain) n++;
   }
