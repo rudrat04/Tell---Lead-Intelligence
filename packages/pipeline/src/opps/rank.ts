@@ -21,6 +21,7 @@ import { gateLeads } from "./gate.js";
 import { oppDelivers } from "./scope.js";
 import { DAY, type OppLead, type OppRunStats, asScored, eventsOpp, isLive, roundRobin, sweet } from "./shared.js";
 import { writeTrace, type TraceRow } from "./trace.js";
+import { tracked } from "../source-runs.js";
 
 /** Stages 4-5, rank: candidates per company, gate, hold-back, proof of fit, people, sure emails, company reach, precedents, explanations. */
 
@@ -121,10 +122,11 @@ export async function rankOpportunityLeads(pack: Pack, opts: { now?: Date; write
   // only the opportunity's buyers are searched (one or two searches a company, not every buyer type), so the budget
   // reaches the whole pool; Hunter's domain search then tries the companies still without anyone
   const contacts = await (opts.contacts ?? contactsFor)(pool.map((l) => l.account.id), pack, { write: opts.write !== false, searchFor: pool.map((l) => l.account.id), maxSearches: cfg.max_people_searches, preferred, onlyPreferred: true });
-  try { await (opts.waterfall ?? domainContacts)(contacts, pool.map((l) => l.account.id), pack, { write: opts.write !== false, preferred }); } catch { /* not configured or down */ }
+  // (each provider step below is recorded in source_runs: an outage shows in pnpm sources instead of hiding as "nobody found")
+  await tracked("email_waterfall:hunter_domain", async () => { await (opts.waterfall ?? domainContacts)(contacts, pool.map((l) => l.account.id), pack, { write: opts.write !== false, preferred }); }, undefined, { now });
   // still nobody: public LinkedIn profiles from Google result titles (directors of Indian SMEs are rarely in Exa)
-  try { await (opts.people ?? serperPeople)(contacts, pool.map((l) => l.account.id), pack, { write: opts.write !== false, preferred }); } catch { /* not configured or down */ }
-  try { await (opts.emails ?? attachEmails)(contacts, { write: opts.write !== false }); } catch { /* leads still go out with LinkedIn */ }
+  await tracked("people_search:serper_linkedin", async () => { await (opts.people ?? serperPeople)(contacts, pool.map((l) => l.account.id), pack, { write: opts.write !== false, preferred }); }, undefined, { now });
+  await tracked("email_waterfall:attach", async () => { await (opts.emails ?? attachEmails)(contacts, { write: opts.write !== false }); }, undefined, { now }); // (leads still go out with LinkedIn)
   let noContact = 0;
   const leads: OppLead[] = [];
   for (const l of pool) {
@@ -143,20 +145,20 @@ export async function rankOpportunityLeads(pack: Pack, opts: { now?: Date; write
     : { accountId: l.account.id, opportunity: l.opportunity.id, stage: "cut", reason: "over max_leads or max_per_opportunity", score: l.score.score });
   // only a sure address goes out: today's leads' guesses go through the verifiers and finders (never the whole pool:
   // the finders' monthly caps are small), and whatever stays unsure is dropped (lead.contact is the map's object)
-  try { await (opts.upgrade ?? upgradeEmails)(contacts, out.map((l) => l.account.id), { write: opts.write !== false }); } catch { /* verifiers down: guesses are dropped below */ }
+  await tracked("email_waterfall:upgrade", () => (opts.upgrade ?? upgradeEmails)(contacts, out.map((l) => l.account.id), { write: opts.write !== false }), undefined, { now, items: (r) => (r?.verified ?? 0) + (r?.found ?? 0) }); // (verifiers down: guesses are dropped below)
   keepSureEmails(contacts);
   // nobody named, or nobody with a sure email: the company's own inbox and phone, so every lead has a way in
   const unreached = out.filter((l) => { const c = contacts.get(l.account.id); return !c || ![c.person, ...(c.others ?? []).map((o) => o.person)].some((p) => p.email && isSureEmail(p.email)); });
-  try { const r = await (opts.reach ?? companyReach)(unreached.map((l) => l.account.id), { write: opts.write !== false }); for (const l of unreached) l.companyReach = r.get(l.account.id) ?? null; } catch { /* table not migrated yet or sites down */ }
+  { const r = await tracked("company_reach", () => (opts.reach ?? companyReach)(unreached.map((l) => l.account.id), { write: opts.write !== false }), null, { now, items: (x) => x?.size ?? 0 }); if (r) for (const l of unreached) l.companyReach = r.get(l.account.id) ?? null; } // (table not migrated yet or sites down)
   // who to reach on the signal's side (the tender's owner, the plant's builder), one search per signal company; a public
   // notice that prints its officer needs no search (that officer is who to ask)
   // (a supplier to a tender's winner sells to the winner, never to the public body: no search there)
   const viaWinner = (l: OppLead) => !!l.events[0]?.gov && l.events[0]?.need?.role === "via_winner";
-  try { await attachSignalContacts(out.filter((l) => !l.events[0]?.gov?.officer && !viaWinner(l)), pack, { now, ...(opts.signalContacts ? { deps: opts.signalContacts } : {}) }); } catch { /* table not migrated yet or search down: leads go out without them */ }
+  await tracked("people_search:signal_side", async () => { await attachSignalContacts(out.filter((l) => !l.events[0]?.gov?.officer && !viaWinner(l)), pack, { now, ...(opts.signalContacts ? { deps: opts.signalContacts } : {}) }); }, undefined, { now }); // (table not migrated yet or search down: leads go out without them)
   // public tenders: who won this kind of work before (rivals for a bidder, likely customers for a supplier)
-  try { await attachPrecedents(out, gated.checks, pack, { now, write: opts.write !== false, ...(opts.precedents ? { deps: opts.precedents } : {}) }); } catch { /* table not migrated yet or search down */ }
+  await tracked("precedents", () => attachPrecedents(out, gated.checks, pack, { now, write: opts.write !== false, ...(opts.precedents ? { deps: opts.precedents } : {}) }), 0, { now, items: (n) => n }); // (table not migrated yet or search down)
   // and who a supplier sells to: people at the winner, or at the companies that won similar tenders
-  try { await attachCustomerContacts(out.filter(viaWinner), pack, { now, ...(opts.signalContacts ? { deps: opts.signalContacts } : {}) }); } catch { /* search down: the names still show */ }
+  await tracked("people_search:customers", async () => { await attachCustomerContacts(out.filter(viaWinner), pack, { now, ...(opts.signalContacts ? { deps: opts.signalContacts } : {}) }); }, undefined, { now }); // (search down: the names still show)
   try { await explainLeads(out, { ...(opts.explain !== undefined ? { llm: opts.explain } : {}) }); } catch { /* the template lines stand */ }
   if (opts.write !== false) await writeTrace(trace, now).catch(() => 0); // (table not migrated yet: the run still goes out)
   return { leads: out, trace, stats: { beneficiaries: byAccount.size, held, pool: pool.length, noContact, leads: out.length, proven: proven.proven, unproven: proven.unproven, fitChecks: proven.checks, eventChecks: gated.made, eventDropped: gated.dropped } };

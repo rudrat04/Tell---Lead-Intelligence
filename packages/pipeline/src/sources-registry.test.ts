@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SOURCES, SHARED_WATCHER_FILES, CAPS, packSwitch, loadFixturePack } from "@tell/config";
+import { SOURCES, SHARED_WATCHER_FILES, CAPS, packSwitch, ownsRun, loadFixturePack } from "@tell/config";
 import { parse } from "yaml";
 import { SOURCE_POLICY } from "@tell/watchers";
 
@@ -59,6 +59,19 @@ describe("source registry", () => {
 
   it("every cap a source names is declared in caps.ts", () => {
     expect(SOURCES.flatMap((s) => s.caps.filter((c) => !(c in CAPS)).map((c) => `${s.id}: ${c}`))).toEqual([]);
+  });
+
+  it("every run id the code records (tracked / feedRun) belongs to a source", () => {
+    const scripts = readdirSync(join(ROOT, "scripts")).filter((f) => f.endsWith(".ts")).map((f) => readFileSync(join(ROOT, "scripts", f), "utf8"));
+    const ids = new Set<string>();
+    for (const text of [...CODE.map((f) => f.text), ...scripts]) {
+      for (const m of text.matchAll(/\b(?:tracked(?:<[^(]*>)?|feedRun)\(\s*["`]([^"`$]*)(\$\{)?/g)) ids.add(m[1]! + (m[2] ? "*" : ""));
+    }
+    expect(ids.size).toBeGreaterThan(10);
+    const orphan = [...ids].filter((id) => id.endsWith("*")
+      ? !SOURCES.some((s) => (s.runs ?? [s.id]).some((r) => r.startsWith(id.slice(0, -1))))
+      : !SOURCES.some((s) => ownsRun(s, id)));
+    expect(orphan).toEqual([]);
   });
 
   it("every watcher file belongs to a source (or is plumbing)", () => {

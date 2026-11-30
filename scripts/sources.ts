@@ -6,7 +6,7 @@
 import "dotenv/config";
 import { loadPack, CAPS, type CapDef } from "@tell/config";
 import { getDb, usageDaily, inArray } from "@tell/db";
-import { formatSources, istDay, type CapUse } from "@tell/pipeline";
+import { formatSources, istDay, recentRuns, sourceHealth, type CapUse } from "@tell/pipeline";
 import { LLM_STEPS, stepVersion } from "@tell/extract";
 
 const pack = await loadPack();
@@ -28,5 +28,6 @@ if (process.env.DATABASE_URL) {
   } catch (e) { console.log(`(usage not read: ${(e as Error).message.slice(0, 80)})`); }
 }
 const steps = LLM_STEPS.map((s) => ({ id: s.id, model: s.model, cap: s.cap, serves: s.serves, version: stepVersion(s, pack) }));
-console.log(formatSources(pack, used, { legacyOn: process.env.LEGACY_LEADS === "on", steps }));
+const health = process.env.DATABASE_URL ? sourceHealth(await recentRuns(30).catch(() => [])) : undefined;
+console.log(formatSources(pack, used, { legacyOn: process.env.LEGACY_LEADS === "on", steps, ...(health ? { health } : {}) }));
 process.exit(0);

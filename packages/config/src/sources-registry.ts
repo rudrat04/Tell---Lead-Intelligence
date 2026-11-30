@@ -47,21 +47,24 @@ export interface SourceDef {
   writes: string;
   /** the code that reads it, from the repo root */
   files: string[];
+  /** its run ids in source_runs (pipeline/src/source-runs.ts `tracked`): exact ids, or prefixes ending in ":" (one run
+   *  per collector / roster). Unset = [id]. */
+  runs?: string[];
 }
 
 const IN = ["India"], US = ["United States of America"], ANY: string[] = [];
 
 export const SOURCES: SourceDef[] = [
   // ------------------------------------------------------------------ opportunity leads: news and signals
-  { id: "opps_news", label: "News collectors (pack opportunities of kind news)", kind: "news", status: "active", since: "2026-11-22", serves: ["opportunities"],
+  { id: "opps_news", runs: ["collect:"], label: "News collectors (pack opportunities of kind news)", kind: "news", status: "active", since: "2026-11-22", serves: ["opportunities"],
     terms: ["web_search"], regions: IN, pack: "opportunities.enabled", run: { command: "pnpm opps", workflow: "daily" },
     caps: [], writes: "market_events (one opportunity per collector); Serper news, usage serper_opps inside opportunities.news_per_day",
     files: ["packages/pipeline/src/opportunities.ts"] },
-  { id: "opps_jobs", label: "Plant / site hiring posts (JSearch, kind jobs)", kind: "job_board", status: "active", since: "2026-11-25", serves: ["opportunities"],
+  { id: "opps_jobs", label: "Plant / site hiring posts (JSearch, kind jobs; its runs are collect:<id> under opps_news)", kind: "job_board", status: "active", since: "2026-11-25", serves: ["opportunities"],
     terms: [], regions: IN, pack: "opportunities.enabled", run: { command: "pnpm opps", workflow: "daily" },
     caps: [], writes: "market_events; shares the JSearch monthly quota (usage jsearch)",
     files: ["packages/pipeline/src/opportunities.ts", "packages/watchers/src/jsearch.ts"] },
-  { id: "roster_search", label: "Supplier rosters: Exa company search + Maps places", kind: "search", status: "active", since: "2026-11-22", serves: ["opportunities"],
+  { id: "roster_search", runs: ["roster_search:"], label: "Supplier rosters: Exa company search + Maps places", kind: "search", status: "active", since: "2026-11-22", serves: ["opportunities"],
     terms: ["maps"], regions: IN, pack: "opportunities.enabled", run: { command: "pnpm opps", workflow: "daily" },
     caps: ["SAM_UEI_PER_DAY"],
     writes: "roster_members; usage exa_roster (search_per_day), places_roster (places_per_day), google_places",
@@ -124,15 +127,15 @@ export const SOURCES: SourceDef[] = [
     writes: "award_watch, event_checks.gov.winner", files: ["packages/pipeline/src/award-watch.ts", "packages/extract/src/award-check.ts"] },
 
   // ------------------------------------------------------------------ niche public records (pnpm niche)
-  { id: "niche_news_events", label: "India niche events from news headlines (SME IPO, approvals, PLI)", kind: "news", status: "active", since: "2026-11-20", serves: ["opportunities", "legacy"],
+  { id: "niche_news_events", runs: ["niche:news"], label: "India niche events from news headlines (SME IPO, approvals, PLI)", kind: "news", status: "active", since: "2026-11-20", serves: ["opportunities", "legacy"],
     note: "its signals feed the signals collectors (projects, order wins, SME IPOs)",
     terms: ["web_search"], regions: IN, pack: "sources.niche.news_events", run: { command: "pnpm niche news", workflow: "daily" },
     caps: [], writes: "signals; usage serper_news_events (sources.niche.news_per_day)", files: ["packages/pipeline/src/niche.ts"] },
-  { id: "us_public_records", label: "US public records (openFDA, USASpending, CMS, NPPES, SAM, Socrata, ClinicalTrials)", kind: "public_record", status: "active", since: "2026-11-20",
+  { id: "us_public_records", runs: ["niche:fda", "niche:govcon", "niche:cms", "niche:510k", "niche:anda", "niche:awards", "niche:nppes", "niche:sam", "niche:recalls", "niche:trials", "niche:keyword", "niche:socrata"], label: "US public records (openFDA, USASpending, CMS, NPPES, SAM, Socrata, ClinicalTrials)", kind: "public_record", status: "active", since: "2026-11-20",
     note: "records outside the working regions are skipped; openFDA ANDA approvals still feed an India roster", serves: ["opportunities", "legacy"],
     terms: ["openfda", "usaspending", "cms_provider_data", "nppes", "sam", "socrata", "clinicaltrials"], regions: US, pack: "sources.niche", run: { command: "pnpm niche", workflow: "daily" },
     caps: [], writes: "signals (niche types), niche_queue", files: ["packages/watchers/src/gov.ts", "packages/watchers/src/gov2.ts", "packages/pipeline/src/niche.ts"] },
-  { id: "form_d", label: "SEC Form D raises", kind: "public_record", status: "paused", since: "2026-11-14", note: "US only; outside the working regions", serves: ["legacy"],
+  { id: "form_d", runs: ["niche:formd"], label: "SEC Form D raises", kind: "public_record", status: "paused", since: "2026-11-14", note: "US only; outside the working regions", serves: ["legacy"],
     terms: ["sec_form_d"], regions: US, pack: "sources.niche", run: { command: "pnpm niche formd", workflow: "daily" },
     caps: [], writes: "signals form_d_raise", files: ["packages/watchers/src/formd.ts"] },
   { id: "niche_import", label: "Your niche exports (RERA, clearances, customs CSV)", kind: "import", status: "active", since: "2026-11-20", serves: ["legacy"],
@@ -184,7 +187,7 @@ export const SOURCES: SourceDef[] = [
     terms: ["wikidata", "maps"], regions: ANY, run: { command: "(called by niche, opps, digest)" },
     caps: ["DIFFBOT_PER_DAY", "BRANDFETCH_BRAND_TOTAL"],
     writes: "accounts", files: ["packages/watchers/src/resolvers.ts", "packages/pipeline/src/niche.ts"] },
-  { id: "people_search", label: "People search (Exa) and LinkedIn titles from Google (Serper)", kind: "provider", status: "active", since: "2026-11-13", serves: ["shared"],
+  { id: "people_search", runs: ["people_search:"], label: "People search (Exa) and LinkedIn titles from Google (Serper)", kind: "provider", status: "active", since: "2026-11-13", serves: ["shared"],
     terms: ["web_search"], regions: ANY, run: { command: "(called by opps, digest)" },
     caps: ["CUSTOMER_CONTACTS_PER_RUN", "SERPER_PEOPLE_PER_RUN", "SERPER_PEOPLE_PER_DAY",
       "OWNERS_DAILY_CAP_USD"],
@@ -193,7 +196,7 @@ export const SOURCES: SourceDef[] = [
     terms: ["maps"], regions: ANY, run: { command: "(called by opps)" },
     caps: ["COMPANY_REACH_PER_RUN", "COMPANY_PHONE_PER_DAY"],
     writes: "domain_mail", files: ["packages/pipeline/src/company-reach.ts", "packages/watchers/src/mail.ts"] },
-  { id: "email_waterfall", label: "Email finders and verifiers (Prospeo, Hunter, Apollo, QEV, InboxTrue)", kind: "provider", status: "active", since: "2026-11-21", serves: ["shared"],
+  { id: "email_waterfall", runs: ["email_waterfall:"], label: "Email finders and verifiers (Prospeo, Hunter, Apollo, QEV, InboxTrue)", kind: "provider", status: "active", since: "2026-11-21", serves: ["shared"],
     terms: [], regions: ANY, run: { command: "(called by opps, digest, Find email clicks)" },
     caps: ["QEV_PER_DAY", "INBOXTRUE_PER_DAY",
       "HUNTER_PER_MONTH", "PROSPEO_PER_MONTH",
@@ -229,3 +232,6 @@ export function packSwitch(pack: unknown, path: string): boolean | null {
 
 /** Days since the source's code was added (for the 14-day trial rule). */
 export const daysSince = (s: SourceDef, now = new Date()): number => Math.floor((now.getTime() - Date.parse(`${s.since}T00:00:00Z`)) / 86_400_000);
+
+/** Does source `s` own run id `run` (exact id, or a prefix ending in ":")? (pure) */
+export const ownsRun = (s: SourceDef, run: string): boolean => (s.runs ?? [s.id]).some((r) => (r.endsWith(":") ? run.startsWith(r) : run === r));

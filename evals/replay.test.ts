@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { loadFixturePack, OpportunitiesSchema, type Pack } from "@tell/config";
 import { startTestDb, type TestDb } from "@tell/db/testing";
-import { getDb, accounts, rosterMembers, marketEvents, eventChecks, deliveries, leadTrace } from "@tell/db";
+import { getDb, accounts, rosterMembers, marketEvents, eventChecks, deliveries, leadTrace, sourceRuns } from "@tell/db";
 import { EVENT_CHECK_VERSION, type EventCheck, type LlmClient } from "@tell/extract";
 import { matchOpportunity, rankOpportunityLeads, oppDelivers, type OppLead, type CompanyReach } from "@tell/pipeline";
 import { bySignal, signalMessage, oppMessage } from "@tell/deliver";
@@ -290,6 +290,17 @@ describe("replay day: the lead trace", () => {
     expect(gate("marblebuilders.example")).toEqual(["e4-awarded bid-closed", "e5-open-tender too-big"]);
     expect(gate("onyxconstructions.example")).toEqual(["e4-awarded bid-closed"]);
     expect(gate("granitecranes.example")).toEqual(["e3-peer peer", "e7-unclear unclear"]);
+  });
+});
+
+describe("replay day: source runs", () => {
+  it("every provider step of the ranking recorded a run, all ok (source_runs)", async () => {
+    const rows = await getDb().select().from(sourceRuns);
+    expect(rows.map((r) => `${r.source} ${r.status}`).sort()).toEqual([
+      "company_reach ok", "email_waterfall:attach ok", "email_waterfall:hunter_domain ok", "email_waterfall:upgrade ok",
+      "people_search:customers ok", "people_search:serper_linkedin ok", "people_search:signal_side ok", "precedents ok",
+    ]);
+    expect(rows.find((r) => r.source === "company_reach")!.items).toBe(2);
   });
 });
 

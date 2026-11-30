@@ -15,6 +15,7 @@ import "dotenv/config";
 import { readFileSync } from "node:fs";
 import { fetchShortages } from "@tell/watchers";
 import { loadPack } from "@tell/config";
+import { tracked } from "@tell/pipeline";
 import { runFdaShortage, runUsaSpending, runCmsNewProviders, runFda510k, runAndaApprovals, runNewAwards, runFormD, runSocrata,
   runNppes, runSamEntities, runRecalls, runNewsEvents, runClinicalTrials, runKeywordAwards, drainNicheQueue, dmfRecords, nicheStats, persistNicheRecords, parseCsv, importRecords, type NicheResult } from "@tell/pipeline";
 
@@ -99,8 +100,13 @@ let failed = 0;
 for (const [name, run] of Object.entries(runs)) {
   if (cmd && cmd !== name) continue;
   if (paused(name)) { console.log(`${name}: paused (outside pack regions)`); continue; }
-  try { const r = await run(); console.log(line(r)); if (!r.skipped && r.records === 0 && r.errors > 0) failed++; }
-  catch (e) { console.log(`${name}: failed (${(e as Error).message.slice(0, 120)})`); failed++; }
+  // recorded in source_runs (pnpm sources shows its health); a throw comes back as null
+  let err = "";
+  const r = await tracked<NicheResult | null>(`niche:${name}`, () => run().catch((e) => { err = (e as Error).message; throw e; }), null, {
+    items: (x) => x?.signals ?? 0, skipped: (x) => x?.skipped ?? null,
+    failed: (x) => (x && !x.skipped && x.records === 0 && x.errors > 0 ? `${x.errors} error${x.errors === 1 ? "" : "s"}, no records` : null) });
+  if (!r) { console.log(`${name}: failed (${err.slice(0, 120)})`); failed++; continue; }
+  console.log(line(r)); if (!r.skipped && r.records === 0 && r.errors > 0) failed++;
 }
 if ((!cmd || cmd === "keyword") && paused("keyword")) console.log("keyword awards: paused (outside pack regions)");
 else if (!cmd || cmd === "keyword") {

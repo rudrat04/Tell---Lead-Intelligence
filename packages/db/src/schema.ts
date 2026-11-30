@@ -495,6 +495,21 @@ export const opportunityMatches = pgTable("opportunity_matches", {
   matchedAt: ts("matched_at").notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.eventId, t.accountId] }), index("opportunity_matches_account_idx").on(t.accountId)]);
 
+/** One row per source run (pipeline/src/source-runs.ts): ok / skipped / error, items it produced, the error text.
+ *  Health (consecutive errors, runs with nothing) and the alarm line come from here; kept 60 days by the janitor. */
+export const sourceRuns = pgTable("source_runs", {
+  id: id(),
+  /** registry source id, optionally ":" + the roster or collector it ran for (tgpcb, collect:in_sig_tenders) */
+  source: text("source").notNull(),
+  day: text("day").notNull(),
+  status: text("status").notNull(), // ok | skipped | error
+  items: integer("items").notNull().default(0),
+  /** the error or skip reason, cut short (no lead data) */
+  note: text("note"),
+  ms: integer("ms"),
+  at: ts("at").notNull().defaultNow(),
+}, (t) => [index("source_runs_source_at_idx").on(t.source, t.at)]);
+
 /** Why each company did or didn't get an opportunity lead in a run (pipeline/src/opps/trace.ts): one row per company x
  *  opportunity (and per event the gate dropped) with the stage it stopped at and why, or "lead". Written on real runs
  *  only; kept 30 days by the janitor. Answers "why didn't X get this?" with one query (`pnpm leads:why`). */

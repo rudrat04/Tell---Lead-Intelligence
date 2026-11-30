@@ -10,6 +10,7 @@ import { matchOpportunity } from "./match.js";
 import { SAM_UEI_PER_DAY, refreshRoster, resolveRoster, samWebsites } from "./rosters.js";
 import { oppDelivers, oppInScope, rosterRegions } from "./scope.js";
 import { type Fetch, type OppRunStats, eventsOpp, isLive } from "./shared.js";
+import { tracked } from "../source-runs.js";
 
 /** Collection: rosters, events, fact-checks, trades and matches for one run (pnpm opps). */
 
@@ -40,7 +41,8 @@ export async function collectOpportunities(pack00: Pack, opts: { now?: Date; fet
   const refresh = async (p: Pack, rosters: [string, Roster][]) => {
     for (const [id, r] of rosters) {
       if (!inScope(scope, rosterRegions(r)) || r.paused) continue; // a paused region or roster: no searches, no lookups
-      const f = await refreshRoster(id, r, { ...opts, pack: p }).catch(() => ({ refreshed: false, awards: 0, members: 0 }));
+      const f = await tracked(`roster_search:${id}`, () => refreshRoster(id, r, { ...opts, pack: p }), { refreshed: false, awards: 0, members: 0 },
+        { now, items: (x) => x.members, skipped: (x) => (x.refreshed ? null : "not due") });
       // the day's SAM requests shared between rosters (the first one would otherwise take them all for weeks)
       const fedCount = Object.values(p.opportunities.rosters).filter((x) => x.kind === "usaspending_awardees").length || 1;
       const share = Math.max(1, Math.ceil(SAM_UEI_PER_DAY() / fedCount));
@@ -54,14 +56,15 @@ export async function collectOpportunities(pack00: Pack, opts: { now?: Date; fet
     const used = Object.entries(cfg0.opportunities).some(([oid, o]) => oppInScope(o, pack0) && eventsOpp(oid, o) === id);
     if (!oppInScope(op, pack0) && !used) continue;
     const r = op.roster ? cfg0.rosters[op.roster] : undefined;
-    if (r || op.kind !== "usaspending_expiring") out.events![id] = await collectEvents(id, op, r, { ...opts, pack: pack0 }).catch(() => ({ fetched: 0, stored: 0, errors: 1 }));
+    if (r || op.kind !== "usaspending_expiring") out.events![id] = await tracked(`collect:${id}`, () => collectEvents(id, op, r, { ...opts, pack: pack0 }), { fetched: 0, stored: 0, errors: 1 },
+      { now, items: (x) => x.stored, skipped: (x) => (x.skipped ? "not due" : null), failed: (x) => (x.errors ? `${x.errors} request${x.errors === 1 ? "" : "s"} failed` : null) });
   }
   // fact-check the live events (cached per article; new ones inside EVENT_CHECKS_PER_RUN) and record the trades their
   // verified needs name, so a need no roster covers finds its own companies this same run
   let named = 0, made = 0;
   if (!opts.only || opts.only === "events") {
     const evs = await liveGeneralEvents(pack0, now);
-    const r = await eventChecksFor(evs, pack0, { now, write: true, ...(opts.events ? { deps: opts.events } : {}) }).catch(() => null);
+    const r = await tracked("articles", () => eventChecksFor(evs, pack0, { now, write: true, ...(opts.events ? { deps: opts.events } : {}) }), null, { now, items: (x) => x?.made ?? 0 });
     if (r) {
       made = r.made;
       const region = new Map(evs.map((e) => [e.url, e.region]));
@@ -71,7 +74,7 @@ export async function collectOpportunities(pack00: Pack, opts: { now?: Date; fet
       const ev = new Map(evs.map((e) => [e.url, e]));
       await watchTenders(tendersToWatch([...r.checks].flatMap(([url, check]) => { const e = ev.get(url); return e ? [{ url, check, entityName: e.entityName, headline: e.quote, region: e.region }] : []; })), now).catch(() => 0);
     }
-    out.awards = await runAwardWatch({ now, ...(opts.awards ? { deps: opts.awards } : {}) }).catch(() => undefined);
+    out.awards = await tracked("award_watch", () => runAwardWatch({ now, ...(opts.awards ? { deps: opts.awards } : {}) }), undefined, { now, items: (x) => (x as { found?: number } | undefined)?.found ?? 0 });
   }
   const trades = await activeTrades(pack0, now);
   const pack = withTrades(pack0, trades);

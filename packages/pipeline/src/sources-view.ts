@@ -1,8 +1,9 @@
-import { SOURCES, CAPS, packSwitch, daysSince, capInWorkflow, type SourceDef, type CapName, type CapDef, type Serves } from "@tell/config";
+import { SOURCES, CAPS, packSwitch, daysSince, capInWorkflow, ownsRun, type SourceDef, type CapName, type CapDef, type Serves } from "@tell/config";
 
 /** What a cap's counter shows: used in its period (today, this month, all time) and, for daily caps, the limit the last
  *  run recorded (usage_daily.limit: the cap that run actually had, overrides included). */
 export interface CapUse { used: number; limit?: number }
+import { sourceAlarms, type SourceHealth } from "./source-runs.js";
 
 /**
  * `pnpm sources`: the source registry joined with the live pack and today's usage. Pure: the script passes the pack and
@@ -31,7 +32,7 @@ const GROUP: Record<Serves, string> = { opportunities: "Opportunity leads", lega
 
 /** The registry as text: grouped by what it serves, each source with its status, pack switch, caps (with today's use
  *  when known) and flags (pure; exported for tests). */
-export function formatSources(pack: unknown, used: Record<string, CapUse>, opts: { now?: Date; legacyOn?: boolean; sources?: SourceDef[]; steps?: { id: string; model: string; cap: CapName; serves: string; version: string }[] } = {}): string {
+export function formatSources(pack: unknown, used: Record<string, CapUse>, opts: { now?: Date; legacyOn?: boolean; sources?: SourceDef[]; health?: SourceHealth[]; steps?: { id: string; model: string; cap: CapName; serves: string; version: string }[] } = {}): string {
   const list = opts.sources ?? SOURCES, lines: string[] = [];
   const count = (st: string) => list.filter((s) => s.status === st).length;
   lines.push(`Sources: ${list.length} (${count("active")} active, ${count("trial")} trial, ${count("paused")} paused, ${count("retired")} retired)`);
@@ -48,7 +49,8 @@ export function formatSources(pack: unknown, used: Record<string, CapUse>, opts:
       lines.push(`          since ${s.since} · ${s.run.workflow ? `${s.run.workflow}: ` : ""}${s.run.command}${sw}${gated}`);
       const caps = s.caps.map((c) => { const u = (CAPS[c] as CapDef).usage; return capText(c, u ? used[u] : undefined); });
       if (caps.length) lines.push(`          caps: ${caps.join(", ")}`);
-      const flags = sourceFlags(s, pack, opts);
+      if (opts.health) { const h = healthText(s, opts.health); if (h) lines.push(`          runs: ${h}`); }
+      const flags = [...sourceFlags(s, pack, opts), ...(opts.health ? healthAlarms(s, opts.health) : [])];
       if (flags.length) flagged++;
       for (const f of flags) lines.push(`          ⚠ ${f}`);
     }
@@ -66,6 +68,23 @@ export function formatSources(pack: unknown, used: Record<string, CapUse>, opts:
   }
   lines.push("", `${flagged} source${flagged === 1 ? "" : "s"} flagged.`);
   return lines.join("\n");
+}
+
+/** One line of run health for a source (pure; exported for tests): its newest run, and for a source with one run id
+ *  per collector / roster, how many ran and how many produced anything. */
+export function healthText(s: SourceDef, health: SourceHealth[]): string {
+  const mine = health.filter((h) => ownsRun(s, h.source));
+  if (!mine.length) return "";
+  const last = mine.reduce((a, b) => (b.lastAt > a.lastAt ? b : a));
+  const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "never");
+  if (mine.length === 1) return `last ${day(last.lastAt)} ${last.lastStatus}, last items ${day(last.lastItemsAt)}`;
+  return `${mine.length} ran (last ${day(last.lastAt)}), ${mine.filter((h) => h.lastItemsAt).length} with items, ${mine.filter((h) => h.errorsInRow > 0).length} failing now`;
+}
+
+/** The alarms of a source's runs, at most 3 named (pure; exported for tests). */
+export function healthAlarms(s: SourceDef, health: SourceHealth[]): string[] {
+  const a = sourceAlarms(health.filter((h) => ownsRun(s, h.source)));
+  return a.length > 3 ? [...a.slice(0, 3), `and ${a.length - 3} more`] : a;
 }
 
 /** "QEV_PER_DAY 30/90/day": used in the period / the limit in effect (the run's recorded limit, else the workflow's

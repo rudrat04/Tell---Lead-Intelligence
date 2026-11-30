@@ -1,5 +1,5 @@
 import type { Pack } from "@tell/config";
-import { collectOpportunities, rankOpportunityLeads, reachText, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, pendingAwards, markAwardNotified, peopleAt, withTenderImports, withConsentEvents, runConsentMinutes, withCodeFeeds, runFdaLetters, runCpppTenders, runImportAlerts, runKspcb, runTgpcb, type OppLead, type OppRunStats, type PendingAward } from "@tell/pipeline";
+import { collectOpportunities, rankOpportunityLeads, reachText, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, pendingAwards, markAwardNotified, peopleAt, withTenderImports, withConsentEvents, runConsentMinutes, withCodeFeeds, runFdaLetters, runCpppTenders, runImportAlerts, runKspcb, runTgpcb, tracked, recentRuns, sourceHealth, sourceAlarms, type OppLead, type OppRunStats, type PendingAward } from "@tell/pipeline";
 import { entityKey } from "@tell/intel";
 import { WriterClient, HaikuClient, writerEffort, writeOpportunityDraft, type OppDraftInput, type LlmClient, type GovFacts, type Precedent } from "@tell/extract";
 import { firstName, type Contact } from "@tell/people";
@@ -461,6 +461,11 @@ export interface OppDigestResult extends Partial<OppRunStats> { status: "sent" |
   consents?: { minutes: number; rows: number; events: number; failed: number } | { skipped: string };
   feeds?: { alerts: { mails: number; items: number } | { skipped: string }; fda: { listed: number; opened: number; kept: number } | { skipped: string }; importAlerts: { alerts: number; firms: number; kept: number } | { skipped: string }; kspcb: { minutes: number; rows: number; events: number; failed: number } | { skipped: string }; tgpcb: { cfe: number; cfo: number } | { skipped: string }; cppp: { listed: number; kept: number } | { skipped: string } } }
 
+/** One feed's run, recorded in source_runs (pipeline/src/source-runs.ts): items it stored, its skip reason, or the error;
+ *  null when it threw, as before. */
+const feedRun = <T extends { status: "ok" | "skipped"; reason?: string }>(source: string, fn: () => Promise<T>, items: (r: T) => number, now: Date): Promise<T | null> =>
+  tracked<T | null>(source, fn, null, { now, items: (r) => (r ? items(r) : 0), skipped: (r) => (r?.status === "skipped" ? r.reason ?? "skipped" : null) });
+
 export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean; test?: boolean; skipCollect?: boolean; only?: "roster" | "events" | "match"; force?: boolean; again?: boolean }): Promise<OppDigestResult> {
   const { pack } = opts;
   if (!pack.opportunities.enabled) return { status: "skipped", reason: "opportunities.enabled is false", leads: 0 };
@@ -471,13 +476,15 @@ export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean;
     if (prior?.status === "ok" && !opts.again) return { status: "skipped", reason: `already sent today (${key})`, leads: 0 };
   }
   // tender alerts in your mailbox first: their tenders are today's signals too (facts, written on dry runs as well)
-  const tenderMail = !opts.skipCollect && (!opts.only || opts.only === "events") ? await runTenderMail(pack, { now }).catch(() => null) : null;
+  const tenderMail = !opts.skipCollect && (!opts.only || opts.only === "events") ? await feedRun("tender_mail", () => runTenderMail(pack, { now }), (r) => r.tenders, now) : null;
   // and the pollution board's newly posted consent minutes (pipeline/consent-minutes.ts): each plant consent is a signal
-  const consentRun = !opts.skipCollect && (!opts.only || opts.only === "events") ? await runConsentMinutes(pack, { now }).catch(() => null) : null;
+  const consentRun = !opts.skipCollect && (!opts.only || opts.only === "events") ? await feedRun("mpcb_consents", () => runConsentMinutes(pack, { now }), (r) => r.events, now) : null;
   // and the free feeds (pipeline/feeds.ts): your alert emails, USFDA warning letters, CPPP tenders on GeM
   const collecting = !opts.skipCollect && (!opts.only || opts.only === "events");
   const feedRuns = collecting ? {
-    alerts: await runAlertMail(pack, { now }).catch(() => null), fda: await runFdaLetters(pack, { now }).catch(() => null), importAlerts: await runImportAlerts(pack, { now }).catch(() => null), kspcb: await runKspcb(pack, { now }).catch(() => null), tgpcb: await runTgpcb(pack, { now }).catch(() => null), cppp: await runCpppTenders(pack, { now }).catch(() => null),
+    alerts: await feedRun("alert_mail", () => runAlertMail(pack, { now }), (r) => r.items, now), fda: await feedRun("fda_letters", () => runFdaLetters(pack, { now }), (r) => r.kept, now),
+    importAlerts: await feedRun("import_alerts", () => runImportAlerts(pack, { now }), (r) => r.kept, now), kspcb: await feedRun("kspcb", () => runKspcb(pack, { now }), (r) => r.events, now),
+    tgpcb: await feedRun("tgpcb", () => runTgpcb(pack, { now }), (r) => r.cfe.events + r.cfo.events, now), cppp: await feedRun("cppp", () => runCpppTenders(pack, { now }), (r) => r.kept, now),
   } : null;
   const feeds = feedRuns ? {
     alerts: feedRuns.alerts?.status === "ok" ? { mails: feedRuns.alerts.mails, items: feedRuns.alerts.items } : { skipped: feedRuns.alerts?.reason ?? "failed" },
@@ -494,6 +501,12 @@ export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean;
   const ranked = await rankOpportunityLeads(withT, { now, write: !opts.dryRun });
   const base = { ...collected, ...ranked.stats, leads: ranked.leads.length, ...(tenderMail ? { tenderMail: tenderMail.status === "ok" ? { mails: tenderMail.mails, tenders: tenderMail.tenders } : { skipped: tenderMail.reason ?? "" } } : {}), ...(consents ? { consents } : {}), ...(feeds ? { feeds } : {}) };
   if (opts.dryRun) return { status: "dry", ...base, shown: ranked.leads };
+  // source health: a source failing 3 runs in a row, or bringing nothing for 7, gets one line (ids and counts only),
+  // sent whether or not today has leads: a broken source matters most on a quiet day
+  const alarms = real ? sourceAlarms(sourceHealth(await recentRuns(30, now).catch(() => []))) : [];
+  if (alarms.length && pack.delivery.channels.includes("telegram") && telegramConfigured()) {
+    await sendTelegram([{ text: `⚠️ <b>Source health</b> (${alarms.length})\n${alarms.slice(0, 12).map((x) => `• ${tgEsc(x)}`).join("\n")}${alarms.length > 12 ? `\n… and ${alarms.length - 12} more (pnpm sources)` : ""}` }]).catch(() => 0);
+  }
   // tenders you were sent that have since been awarded: the winner is the customer now
   const awards = pack.delivery.channels.includes("telegram") && telegramConfigured() ? await awardNotices(pack, now, real).catch(() => null) : null;
   if (!ranked.leads.length) {
