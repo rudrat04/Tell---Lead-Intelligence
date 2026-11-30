@@ -2,7 +2,7 @@ import { industryCounts, type Pack, capOf } from "@tell/config";
 import { WriterClient, writerEffort, analyzeLead, type AnalystInput } from "@tell/extract";
 import { getDb, deliveries, labels, accounts, signals, jobs, jobBoards, eq, and, sql } from "@tell/db";
 import { neonUsage } from "@tell/pipeline";
-import { ensureLeadHeaders, fillColumnById, storedRow, sheetsCall } from "./sheets.js";
+import { ensureLeadHeaders, fillColumnById, storedRow, sheetsCall } from "../sheets.js";
 
 const DAY = 86_400_000;
 /** a touch-back goes at least 5 days after the first email, and up to the re-delivery window (delivery.redeliver_after_days):

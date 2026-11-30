@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseIndex, parseCompanyPage } from "./portfolio.js";
+import { parseIndex, parseCompanyPage } from "./legacy/portfolio.js";
 
 describe("portfolio pages", () => {
   it("lists company pages and the next index page", () => {

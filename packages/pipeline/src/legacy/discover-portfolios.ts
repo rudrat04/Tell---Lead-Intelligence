@@ -3,8 +3,8 @@ import { listPortfolio, fetchPortfolioCompany, findBoardLinks, fetchBoardPosting
 import { passesHardFilters, regionFromPostings, looksLikeStaffing } from "@tell/intel";
 import { registrableDomain, checkHomepage, domainLists } from "@tell/people";
 import { getDb, accounts, jobBoards, companySeeds, and, eq, inArray, sql } from "@tell/db";
-import { applyPackIdentity } from "./scheduled.js";
-import { ownPages } from "./boards.js";
+import { applyPackIdentity } from "../scheduled.js";
+import { ownPages } from "../boards.js";
 
 export interface PortfolioDiscoveryResult {
   sources: number;

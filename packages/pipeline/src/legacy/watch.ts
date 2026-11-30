@@ -5,9 +5,9 @@ import {
   toolsInCategories, OUTBOUND_TITLE, STATE_SIGNAL_TYPES, type SiteState, type WatchEvent,
 } from "@tell/intel";
 import { getDb, accounts, jobBoards, jobs, snapshots, signals, and, eq, inArray, isNull, sql } from "@tell/db";
-import { applyPackIdentity } from "./scheduled.js";
-import { regionInScopeSql, industryCountsSql, WATCH_SIGNAL_TYPES } from "./scope.js";
-import { saveYcFounders } from "./contacts.js";
+import { applyPackIdentity } from "../scheduled.js";
+import { regionInScopeSql, industryCountsSql, WATCH_SIGNAL_TYPES } from "../scope.js";
+import { saveYcFounders } from "../contacts.js";
 import { capOf } from "@tell/config";
 
 /**

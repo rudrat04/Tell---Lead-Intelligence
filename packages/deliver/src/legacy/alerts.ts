@@ -1,8 +1,8 @@
 import { industryCounts, type Pack } from "@tell/config";
-import { sendTelegram, telegramConfigured, tgEsc } from "./telegram.js";
+import { sendTelegram, telegramConfigured, tgEsc } from "../telegram.js";
 import { getDb, signals, accounts, people, companySeeds, deliveries, eq, and, sql, inArray, desc } from "@tell/db";
 import { neonUsage } from "@tell/pipeline";
-import type { Sender } from "./gmail.js";
+import type { Sender } from "../gmail.js";
 
 const DAY = 86_400_000;
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

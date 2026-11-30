@@ -1,4 +1,4 @@
-import { userAgent } from "./identity.js";
+import { userAgent } from "../identity.js";
 
 /**
  * Common Crawl URL index (index.commoncrawl.org, CDX API): which URLs on a host pattern were crawled.

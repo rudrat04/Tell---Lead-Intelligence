@@ -2,11 +2,11 @@ import { minScoreFor, type Pack } from "@tell/config";
 import { runScoring } from "@tell/pipeline";
 import { displayScore, icpRecheck, sendWindow, sendWindowText } from "@tell/intel";
 import { getDb, deliveries, inArray, eq } from "@tell/db";
-import { syncLabels } from "./sheet-sync.js";
+import { syncLabels } from "../sheet-sync.js";
 import {
   sheetsCall, LEAD_COLUMNS, splitProfile, emailCells, storedRow, a1Col, formatLeadsTab,
   type LeadRow, type LeadColumn,
-} from "./sheets.js";
+} from "../sheets.js";
 
 export interface SheetRebuildResult {
   rows: number;

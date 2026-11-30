@@ -1,5 +1,5 @@
-import { userAgent } from "./identity.js";
-import { fetchMxHosts } from "./mail.js";
+import { userAgent } from "../identity.js";
+import { fetchMxHosts } from "../mail.js";
 
 /**
  * Infrastructure signals (plan 5c), for accounts already tracked only.

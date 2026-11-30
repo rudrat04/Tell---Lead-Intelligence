@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { extractForms, extractSiteFacts } from "./site.js";
-import { parsePageSpeed } from "./pagespeed.js";
+import { parsePageSpeed } from "./legacy/pagespeed.js";
 
 describe("demo forms (attribution gap input)", () => {
   it("reads a plain HTML form: fields, email, no source question", () => {

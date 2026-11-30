@@ -1,7 +1,7 @@
 import type { Pack } from "@tell/config";
-import { runScoring } from "./score.js";
-import { contactsFor } from "./contacts.js";
-import { preferredPersonas } from "./reach.js";
+import { runScoring } from "../score.js";
+import { contactsFor } from "../contacts.js";
+import { preferredPersonas } from "../reach.js";
 
 export interface BackfillResult { candidates: number; withContact: number; searched: boolean }
 

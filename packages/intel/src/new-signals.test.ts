@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { loadFixturePack, type Pack } from "@tell/config";
 import { compileRoles } from "./jobs.js";
 import { buildEvidence, matchPlays, scoreAccount, type JobRow, type SignalRow } from "./rank.js";
-import { emailAuthGap, attributionGap, siteHealthPoor, diffSite, diffDnsTools, compileTools, type SiteState } from "./watch.js";
+import { emailAuthGap, attributionGap, siteHealthPoor, diffSite, diffDnsTools, compileTools, type SiteState } from "./legacy/watch.js";
 
 const base = await loadFixturePack();
 const DAY = 86_400_000;
@@ -121,7 +121,7 @@ describe("site diff: content channels and analytics", () => {
 
 describe("tool sunsets", () => {
   it("a site still loading a shut-down tool gets one state per tool, citing the announcement", async () => {
-    const { toolSunsets } = await import("./watch.js");
+    const { toolSunsets } = await import("./legacy/watch.js");
     const sunsets = [{ tool: "universal_analytics", ended: "1 July 2023", url: "https://support.google.com/analytics/answer/11583528", note: "it records nothing" }];
     const ev = toolSunsets("northwind.test", ["hubspot", "universal_analytics"], sunsets, { universal_analytics: { label: "Universal Analytics" } }, new Date(Date.UTC(2026, 10, 21)));
     expect(ev).toHaveLength(1);

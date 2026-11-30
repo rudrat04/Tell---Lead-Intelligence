@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { groupHits } from "./discover-workable.js";
+import { groupHits } from "./legacy/discover-workable.js";
 
 const hit = (jobId: string, companyId: string, website: string | null) =>
   ({ jobId, title: "Sales Manager", url: "https://jobs.workable.com/view/x", countryName: "India", city: "Pune", companyId, companyName: "Tanmark", website });

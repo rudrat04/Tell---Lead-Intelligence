@@ -2,8 +2,8 @@ import type { Pack } from "@tell/config";
 import { fetchCtSubdomains, newGtmSubdomains, provenLookalikes, fetchFormDFilings, normCompany, fetchTxtRecords, fetchHomepage, extractSiteFacts, pageSpeed } from "@tell/watchers";
 import { emailAuthGap, siteHealthPoor, compileTools, toolsInCategories, type SpeedRun } from "@tell/intel";
 import { getDb, accounts, jobBoards, snapshots, signals, and, eq, sql } from "@tell/db";
-import { applyPackIdentity } from "./scheduled.js";
-import { regionInScopeSql, industryCountsSql, WATCH_SIGNAL_TYPES } from "./scope.js";
+import { applyPackIdentity } from "../scheduled.js";
+import { regionInScopeSql, industryCountsSql, WATCH_SIGNAL_TYPES } from "../scope.js";
 import { capOf } from "@tell/config";
 
 export interface InfraWatchResult {

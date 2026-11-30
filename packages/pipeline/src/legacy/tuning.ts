@@ -1,7 +1,7 @@
 import type { Pack } from "@tell/config";
 import { proposeLrs, pairwiseAgreement, scoreAccount, featurize, type LabelledLead, type LrProposal } from "@tell/intel";
 import { getDb, deliveries, labels, tuningActions, exemplars, eq, sql } from "@tell/db";
-import { runScoring } from "./score.js";
+import { runScoring } from "../score.js";
 
 export interface TuningResult {
   labelled: number;

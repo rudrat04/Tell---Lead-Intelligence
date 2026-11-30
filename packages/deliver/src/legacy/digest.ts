@@ -4,12 +4,12 @@ import {
   loadNetwork, attachWarmPaths, championsForDigest, markChampionsShown, checkRoleGaps, type ScoreRunResult, type ChampionMove,
 } from "@tell/pipeline";
 import { getDb, runs, deliveries, jobBoards, usageDaily, accounts, eq, and, sql } from "@tell/db";
-import { renderDigest, leadSheetRow, emailDraft, type DigestHealth, type DigestEmail } from "./render.js";
-import { sendTelegram, summaryMessage, leadMessage, storeTelegramTexts, telegramConfigured } from "./telegram.js";
+import { renderDigest, leadSheetRow, emailDraft, type DigestHealth, type DigestEmail } from "../render.js";
+import { sendTelegram, summaryMessage, leadMessage, storeTelegramTexts, telegramConfigured } from "../telegram.js";
 import { runFollowups, type TouchBack } from "./followups.js";
-import { appendPendingLeads } from "./sheet-sync.js";
-import { assignDeliveryIds, labelLinks, enrichLink } from "./label-links.js";
-import type { Sender } from "./gmail.js";
+import { appendPendingLeads } from "../sheet-sync.js";
+import { assignDeliveryIds, labelLinks, enrichLink } from "../label-links.js";
+import type { Sender } from "../gmail.js";
 
 export interface DigestResult {
   status: "sent" | "skipped" | "dry-run" | "recorded";

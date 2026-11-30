@@ -3,9 +3,9 @@ import { searchWorkable, fetchWorkableAccount, fetchWorkablePostings, subdomainC
 import { passesHardFilters, regionFromPostings, regionInScope, looksLikeStaffing, classifyJob, compileRoles } from "@tell/intel";
 import { registrableDomain, checkHomepage, domainLists } from "@tell/people";
 import { getDb, accounts, jobBoards, companySeeds, and, eq, inArray, sql } from "@tell/db";
-import { applyPackIdentity } from "./scheduled.js";
-import { pickRotating } from "./discover-jsearch.js";
-import { ownPages } from "./boards.js";
+import { applyPackIdentity } from "../scheduled.js";
+import { pickRotating } from "../discover-jsearch.js";
+import { ownPages } from "../boards.js";
 
 export interface WorkableDiscoveryResult {
   queries: number;

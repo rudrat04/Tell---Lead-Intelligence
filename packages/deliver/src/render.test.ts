@@ -197,7 +197,7 @@ describe("Signals column", () => {
   });
 });
 
-import { quoteDollars } from "./alerts.js";
+import { quoteDollars } from "./legacy/alerts.js";
 describe("alerts: contract size from the quote", () => {
   it("reads $K / $M / $B", () => {
     expect(quoteDollars("Northwind's $5.2M contract ends")).toBe(5_200_000);

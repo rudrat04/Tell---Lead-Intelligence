@@ -1,9 +1,9 @@
 import { regionGroupFor, capabilitiesFor, type Pack, capOf } from "@tell/config";
 import { HaikuClient, judgeOpportunity, type LlmClient, type JudgeEvidence, type JudgeContext } from "@tell/extract";
 import { getDb, builtPlays, deliveries, labels, accounts, sql } from "@tell/db";
-import { neonUsage, type UsageStore } from "./usage.js";
-import { listInputs } from "./sample-list.js";
-import type { ScoreRunResult, StoredPlay } from "./score.js";
+import { neonUsage, type UsageStore } from "../usage.js";
+import { listInputs } from "../sample-list.js";
+import type { ScoreRunResult, StoredPlay } from "../score.js";
 
 export const JUDGE_MAX_EVIDENCE = 8;
 /** a past play becomes an example for the judge only after this many positive outcomes (one lucky reply isn't a pattern) */

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { gapVerdict, gapQuote, rolePattern, interleave } from "./gaps.js";
+import { gapVerdict, gapQuote, rolePattern, interleave } from "./legacy/gaps.js";
 
 const groups = {
   GTM: ["GTM Engineer", "Head of GTM", "Revenue Operations"],

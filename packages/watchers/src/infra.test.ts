@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { newGtmSubdomains, lookalikeCandidates } from "./infra.js";
+import { newGtmSubdomains, lookalikeCandidates } from "./legacy/infra.js";
 import { parseFormIndex, normCompany } from "./formd.js";
 
 describe("infrastructure signals", () => {

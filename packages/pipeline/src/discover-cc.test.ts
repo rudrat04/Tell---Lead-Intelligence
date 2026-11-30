@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { loadFixturePack } from "@tell/config";
 import { domainLists } from "@tell/people";
-import { siteCandidates } from "./discover-cc.js";
+import { siteCandidates } from "./legacy/discover-cc.js";
 
 const lists = domainLists((await loadFixturePack()).domains);
 

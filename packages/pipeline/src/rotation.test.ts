@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { rotatingSlice } from "./watch.js";
+import { rotatingSlice } from "./legacy/watch.js";
 import { pickRotating } from "./discover-jsearch.js";
 
 describe("rotating slices (YC page cap, daily discovery)", () => {

@@ -6,8 +6,8 @@ import {
 import { passesHardFilters, regionFromPostings, looksLikeStaffing, classifyJob, compileRoles } from "@tell/intel";
 import { domainLists, rawCandidates, filterCandidates, nameMatchesDomain, registrableDomain, type DomainLists } from "@tell/people";
 import { getDb, accounts, jobBoards, companySeeds, eq, and, sql } from "@tell/db";
-import { applyPackIdentity } from "./scheduled.js";
-import { ownPages } from "./boards.js";
+import { applyPackIdentity } from "../scheduled.js";
+import { ownPages } from "../boards.js";
 
 /**
  * Weekly discovery beyond YC: ATS tenants common with Indian companies (Keka, Freshteam), listed from Common Crawl.

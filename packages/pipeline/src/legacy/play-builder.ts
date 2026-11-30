@@ -1,8 +1,8 @@
 import type { Pack } from "@tell/config";
 import { HaikuClient, buildPlay, type LlmClient, type BuilderEvidence } from "@tell/extract";
 import { getDb, builtPlays } from "@tell/db";
-import { neonUsage, type UsageStore } from "./usage.js";
-import type { ScoreRunResult, StoredPlay } from "./score.js";
+import { neonUsage, type UsageStore } from "../usage.js";
+import type { ScoreRunResult, StoredPlay } from "../score.js";
 import { capOf } from "@tell/config";
 
 /** Evidence items the builder reads per account (strongest first). */

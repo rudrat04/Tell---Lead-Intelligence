@@ -1,5 +1,5 @@
-import { robotsAllows } from "./robots.js";
-import { politeGet } from "./http.js";
+import { robotsAllows } from "../robots.js";
+import { politeGet } from "../http.js";
 
 /**
  * VC / accelerator portfolio pages (India coverage). Each company page names the company's own website, so the

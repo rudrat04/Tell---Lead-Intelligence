@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { tenantsFromUrls, ccUrls } from "./commoncrawl.js";
+import { tenantsFromUrls, ccUrls } from "./legacy/commoncrawl.js";
 import { parseFreshteamJobs, kekaPostings } from "./india-ats.js";
 import { findBoardLinks } from "./board-links.js";
 

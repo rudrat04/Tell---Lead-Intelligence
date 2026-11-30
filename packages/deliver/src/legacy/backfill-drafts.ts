@@ -2,8 +2,8 @@ import type { Pack } from "@tell/config";
 import { runScoring, contactsFor, analyzeLeads, type ScoredAccount } from "@tell/pipeline";
 import type { RankInput } from "@tell/intel";
 import { getDb, deliveries, eq, sql } from "@tell/db";
-import { emailDraft, linkedinDraft, leadOpener } from "./render.js";
-import { ensureLeadHeaders, fillColumnById, storedRow } from "./sheets.js";
+import { emailDraft, linkedinDraft, leadOpener } from "../render.js";
+import { ensureLeadHeaders, fillColumnById, storedRow } from "../sheets.js";
 
 export interface BackfillDraftsResult {
   deliveries: number;

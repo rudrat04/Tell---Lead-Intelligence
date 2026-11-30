@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { proposeLrs, pairwiseAgreement, leadWeight, type LabelledLead } from "./tuning.js";
+import { proposeLrs, pairwiseAgreement, leadWeight, type LabelledLead } from "./legacy/tuning.js";
 
 const cur = { core_role_open: { lr: 4 }, stack_sprawl: { lr: 2.5 }, funding_raise: { lr: 2.5 } };
 const lead = (types: string[], label: "good" | "bad" | null, outcome: string | null = null): LabelledLead => ({ types, label, outcome });

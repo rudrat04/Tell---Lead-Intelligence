@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { loadFixturePack } from "@tell/config";
 import { extractSiteFacts } from "@tell/watchers";
-import { compileTools, toolsFromTxt, diffSite, diffDnsTools, stackSprawl, isFundingHeadline, eventsFromYcProfile } from "./watch.js";
+import { compileTools, toolsFromTxt, diffSite, diffDnsTools, stackSprawl, isFundingHeadline, eventsFromYcProfile } from "./legacy/watch.js";
 
 const rules = compileTools((await loadFixturePack()).tools);
 const now = new Date(Date.UTC(2026, 10, 13));
@@ -70,7 +70,7 @@ describe("funding and launches from YC pages", () => {
 
 describe("tool overlap and sprawl exclusions", () => {
   it("two CRMs is overlap; ad pixels don't count toward sprawl", async () => {
-    const { toolOverlap, stackSprawl } = await import("./watch.js");
+    const { toolOverlap, stackSprawl } = await import("./legacy/watch.js");
     const now = new Date();
     const rules = { sprawlMin: 4, sprawlExclude: ["ads"], overlap: ["crm"], tools: [
       ["hubspot", "crm"], ["salesforce", "crm"], ["google_ads", "ads"], ["linkedin_ads", "ads"], ["intercom", "chat"],
@@ -83,7 +83,7 @@ describe("tool overlap and sprawl exclusions", () => {
 
 describe("leaky capture", () => {
   it("fires only when a form leaks and no CRM shows on the site or in DNS", async () => {
-    const { leakyCapture } = await import("./watch.js");
+    const { leakyCapture } = await import("./legacy/watch.js");
     const rules = { sprawlMin: 4, tools: [["hubspot", "crm"], ["intercom", "chat"]].map(([key, category]) => ({ key: key!, label: key!, category: category!, site: [], dns: [] })) };
     expect(leakyCapture("acme.test", ["typeform"], ["intercom"], rules, new Date())!.quote).toBe("Site form sends leads to typeform; no CRM detected");
     expect(leakyCapture("acme.test", ["typeform"], ["hubspot"], rules, new Date())).toBeNull();
