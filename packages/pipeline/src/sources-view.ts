@@ -1,0 +1,66 @@
+import { SOURCES, packSwitch, daysSince, type SourceDef, type SourceCap, type Serves } from "@tell/config";
+
+/** What a cap's counter shows: used in its period (today, this month, all time) and, for daily caps, the limit the last
+ *  run recorded (usage_daily.limit: the cap that run actually had, overrides included). */
+export interface CapUse { used: number; limit?: number }
+
+/**
+ * `pnpm sources`: the source registry joined with the live pack and today's usage. Pure: the script passes the pack and
+ * the usage numbers in. Ids, statuses and counts only (no lead or company names), so it is safe in CI logs.
+ */
+
+export const TRIAL_DAYS = 14;
+
+/** What needs a decision or looks wrong for one source (pure; exported for tests). */
+export function sourceFlags(s: SourceDef, pack: unknown, opts: { now?: Date; legacyOn?: boolean } = {}): string[] {
+  const out: string[] = [];
+  const on = s.pack ? packSwitch(pack, s.pack) : null;
+  const running = s.status === "active" || s.status === "trial";
+  if (s.status === "trial" && daysSince(s, opts.now) > TRIAL_DAYS) out.push(`trial for ${daysSince(s, opts.now)} days: decide active, paused or retired`);
+  if (running && !s.terms.length) out.push("no terms verdict recorded in policy.ts");
+  if (running && on === false) out.push("off in the pack");
+  const scope = (pack as { meta?: { regions?: string[] } } | null)?.meta?.regions ?? [];
+  const regionPaused = scope.length > 0 && s.regions.length > 0 && !s.regions.some((r) => scope.includes(r));
+  if ((s.status === "paused" || s.status === "retired") && on === true && s.run.workflow && !regionPaused) out.push(`${s.status} here but on in the pack`);
+  if (running && s.serves.length === 1 && s.serves[0] === "legacy" && !opts.legacyOn && s.run.workflow && on !== false)
+    out.push(`runs ${s.run.workflow === "tick" ? "every tick" : s.run.workflow} for the legacy digest, which is off (LEGACY_LEADS)`);
+  return out;
+}
+
+const GROUP: Record<Serves, string> = { opportunities: "Opportunity leads", legacy: "Legacy digest (company as the lead)", shared: "Providers (resolution, people, email)" };
+
+/** The registry as text: grouped by what it serves, each source with its status, pack switch, caps (with today's use
+ *  when known) and flags (pure; exported for tests). */
+export function formatSources(pack: unknown, used: Record<string, CapUse>, opts: { now?: Date; legacyOn?: boolean; sources?: SourceDef[] } = {}): string {
+  const list = opts.sources ?? SOURCES, lines: string[] = [];
+  const count = (st: string) => list.filter((s) => s.status === st).length;
+  lines.push(`Sources: ${list.length} (${count("active")} active, ${count("trial")} trial, ${count("paused")} paused, ${count("retired")} retired)`);
+  let flagged = 0;
+  for (const g of ["opportunities", "legacy", "shared"] as Serves[]) {
+    const ss = list.filter((s) => s.serves[0] === g);
+    if (!ss.length) continue;
+    lines.push("", GROUP[g]);
+    for (const s of ss) {
+      const on = s.pack ? packSwitch(pack, s.pack) : null;
+      const sw = on === null ? "" : on ? " · pack: on" : " · pack: OFF";
+      lines.push(`  ${s.status.toUpperCase().padEnd(7)} ${s.id.padEnd(18)} ${s.label}`);
+      lines.push(`          since ${s.since} · ${s.run.workflow ? `${s.run.workflow}: ` : ""}${s.run.command}${sw}`);
+      const caps = s.caps.map((c) => capText(c, c.usage ? used[c.usage] : undefined));
+      if (caps.length) lines.push(`          caps: ${caps.join(", ")}`);
+      const flags = sourceFlags(s, pack, opts);
+      if (flags.length) flagged++;
+      for (const f of flags) lines.push(`          ⚠ ${f}`);
+    }
+  }
+  lines.push("", `${flagged} source${flagged === 1 ? "" : "s"} flagged.`);
+  return lines.join("\n");
+}
+
+/** "QEV_PER_DAY 30/90/day": used in the period / the limit in effect (the run's recorded limit, else the workflow's
+ *  fallback, else the code default) (pure; exported for tests). */
+export function capText(c: SourceCap, u?: CapUse): string {
+  const limit = u?.limit ?? c.workflow ?? c.default;
+  return `${c.env} ${u ? `${round(u.used)}/` : ""}${round(limit)}${c.usd ? " USD" : ""}/${c.per}`;
+}
+
+const round = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(3));

@@ -5,3 +5,4 @@ export * from "./r2.js";
 export * from "./wiring.js";
 export * from "./net.js";
 export * from "./brief.js";
+export * from "./sources-registry.js";

@@ -35,6 +35,7 @@
     "feeds": "tsx scripts/feeds.ts",
     "poc": "tsx scripts/poc.ts",
     "signals:report": "tsx scripts/signal-report.ts",
+    "sources": "tsx scripts/sources.ts",
     "brief": "tsx scripts/brief.ts",
     "enrich:requests": "tsx scripts/enrich-requests.ts",
     "drafts:requests": "tsx scripts/draft-requests.ts",
