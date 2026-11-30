@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { verdictFor, byIndustry, formatSignalReport, type RosterSignals } from "./signal-report.js";
+import { verdictFor, byIndustry, formatSignalReport, fillOrder, type RosterSignals } from "./signal-report.js";
 
 const row = (o: Partial<RosterSignals>): RosterSignals => ({ rosterId: "r", label: "Crane makers", industry: "material_handling", signals: 0, buyers: 0, members: 0, resolved: 0, verdict: "none", ...o });
 
@@ -28,5 +28,16 @@ describe("signals report", () => {
     const t = formatSignalReport({ days: 30, checked: 3, industries: byIndustry([row({ paused: true }), row({ rosterId: "y", label: "Crane dealers", signals: 2, buyers: 2, verdict: "weak", paused: true })], { material_handling: "Material handling" }) });
     expect(t).toMatch(/Crane makers: 0 signals · 0 buyers · 0\/0 companies resolved \(paused\)/);
     expect(t).toMatch(/Crane dealers: 2 signals · 2 buyers · 0\/0 companies resolved \(paused: worth resuming\)/);
+  });
+  it("fill order: rosters with signals and the fewest companies first, then the rest by fewest companies, unknown last", () => {
+    const rows = [
+      { rosterId: "pitch_full", signals: 40, members: 26 },
+      { rosterId: "pitch_empty", signals: 11, members: 0 },
+      { rosterId: "weak_empty", signals: 1, members: 0 },
+      { rosterId: "none_empty", signals: 0, members: 0 },
+      { rosterId: "none_full", signals: 0, members: 20 },
+    ];
+    expect(fillOrder(["federal", "none_full", "none_empty", "pitch_full", "weak_empty", "pitch_empty"], rows))
+      .toEqual(["pitch_empty", "weak_empty", "pitch_full", "none_empty", "none_full", "federal"]);
   });
 });

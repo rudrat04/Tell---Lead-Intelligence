@@ -26,6 +26,7 @@ import { serperPeople, companyReach, reachText, type CompanyReach } from "./comp
 import { readSite, type SitePage } from "@tell/watchers";
 import { HaikuClient, checkFit, STAGE_STRENGTH, stageRank, needFor, EVENT_CHECK_FALLBACK_VERSION, type FitVerdict, type LlmClient, type EventNeed, type Stage } from "@tell/extract";
 import { eventChecksFor, gateEvent, type EventCheckDeps, type EventToCheck, type GateResult } from "./event-checks.js";
+import { fillOrder, signalReport } from "./signal-report.js";
 import type { EventCheck, SignalOwners, LeadExplain, GovFacts, Precedent } from "@tell/extract";
 import { precedentsFor, precedentsForEvent, type PrecedentDeps } from "./precedents.js";
 import { watchTenders, tendersToWatch, runAwardWatch, type AwardWatchDeps } from "./award-watch.js";
@@ -86,6 +87,8 @@ async function markQuery(source: string, q: string, now: Date) {
 export interface OppRunStats {
   rosters: Record<string, { refreshed: boolean; awards: number; members: number; looked: number; resolved: number; pending: number; sam?: { requests: number; checked: number; withSite: number } }>;
   events: Record<string, { fetched: number; stored: number; errors: number; skipped?: boolean }>;
+  /** how rosters were ordered for filling: by their signals, or pack order when the report failed */
+  fillOrder?: "signals" | "pack";
   matches: number; beneficiaries: number; held: number; pool: number; noContact: number; leads: number;
   proven?: number; unproven?: number; fitChecks?: number;
   /** the trades verified needs named this run, and how many are active (searched and matched) */
@@ -1058,12 +1061,12 @@ async function liveGeneralEvents(pack: Pack, now: Date): Promise<{ url: string; 
  * verified needs name trades: pipeline/trades.ts), the trades' own company searches and resolution, then matches.
  * Returns the pack with the active trades in it: ranking needs the same rosters and opportunities.
  */
-export async function collectOpportunities(pack00: Pack, opts: { now?: Date; fetch?: Fetch; only?: "roster" | "events" | "match"; force?: boolean; events?: EventCheckDeps; awards?: AwardWatchDeps } = {}): Promise<Pick<OppRunStats, "rosters" | "events" | "matches" | "trades" | "awards"> & { pack: Pack }> {
+export async function collectOpportunities(pack00: Pack, opts: { now?: Date; fetch?: Fetch; only?: "roster" | "events" | "match"; force?: boolean; events?: EventCheckDeps; awards?: AwardWatchDeps } = {}): Promise<Pick<OppRunStats, "rosters" | "events" | "matches" | "trades" | "awards" | "fillOrder"> & { pack: Pack }> {
   // (your imported tenders and the pollution boards' consents are opportunities of their own: pipeline/tender-import.ts,
   // pipeline/consent-minutes.ts)
   const pack0 = withCodeFeeds(pack00);
   const now = opts.now ?? new Date(), cfg0 = pack0.opportunities, scope = pack0.meta.regions;
-  const out: Pick<OppRunStats, "rosters" | "events" | "matches" | "trades" | "awards"> = { rosters: {}, events: {}, matches: 0 };
+  const out: Pick<OppRunStats, "rosters" | "events" | "matches" | "trades" | "awards" | "fillOrder"> = { rosters: {}, events: {}, matches: 0 };
   const refresh = async (p: Pack, rosters: [string, Roster][]) => {
     for (const [id, r] of rosters) {
       if (!inScope(scope, rosterRegions(r)) || r.paused) continue; // a paused region or roster: no searches, no lookups
@@ -1105,7 +1108,12 @@ export async function collectOpportunities(pack00: Pack, opts: { now?: Date; fet
   // the trades' company searches first (they answer today's signals; inside search_per_day, each every
   // trades.refresh_days), then the pack's own rosters with what's left of the day's searches
   if (!opts.only || opts.only === "roster" || opts.only === "events") await refresh(pack, trades.map((t) => [t.id, pack.opportunities.rosters[t.id]!] as [string, Roster]));
-  if (!opts.only || opts.only === "roster") await refresh(pack0, Object.entries(cfg0.rosters));
+  if (!opts.only || opts.only === "roster") {
+    // fill order: rosters with signals and few companies first (the day's company searches are scarce), then the rest
+    const rows = await signalReport(pack0, { now }).then((r) => r.industries.flatMap((i) => i.rosters)).catch(() => []);
+    out.fillOrder = rows.length ? "signals" : "pack";
+    await refresh(pack0, fillOrder(Object.keys(cfg0.rosters), rows).map((id) => [id, cfg0.rosters[id]!] as [string, Roster]));
+  }
   out.trades = { named, active: trades.length, checks: made };
   if (!opts.only || opts.only === "match") for (const [id, op] of Object.entries(pack.opportunities.opportunities)) if (oppDelivers(op, pack)) out.matches! += await matchOpportunity(id, op, pack, opts);
   return { ...out, pack };

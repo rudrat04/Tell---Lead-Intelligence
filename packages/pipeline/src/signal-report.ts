@@ -32,6 +32,25 @@ export function byIndustry(rows: RosterSignals[], labels: Record<string, string>
   return [...out.values()].sort((a, b) => RANK[b.verdict] - RANK[a.verdict] || b.signals - a.signals);
 }
 
+/**
+ * The order rosters are filled in (pure; exported for tests). Company searches are scarce (search_per_day), so rosters
+ * with signals and the fewest companies go first (demand with no one to send it to), then the rest by fewest companies,
+ * so every roster still fills with what's left of the day. Nothing is switched off: a roster with no signals yet is
+ * only later in the queue. Rosters the report doesn't cover (federal, out of scope) keep their pack order at the end.
+ */
+export function fillOrder(ids: string[], rows: Pick<RosterSignals, "rosterId" | "signals" | "members">[]): string[] {
+  const by = new Map(rows.map((r) => [r.rosterId, r]));
+  const pos = new Map(ids.map((id, i) => [id, i]));
+  const tier = (id: string) => { const r = by.get(id); return !r ? 2 : r.signals > 0 ? 0 : 1; };
+  return [...ids].sort((a, b) => {
+    const ta = tier(a), tb = tier(b);
+    if (ta !== tb) return ta - tb;
+    const ra = by.get(a), rb = by.get(b);
+    if (ra && rb) return (ra.members - rb.members) || (rb.signals - ra.signals) || pos.get(a)! - pos.get(b)!;
+    return pos.get(a)! - pos.get(b)!;
+  });
+}
+
 export async function signalReport(pack: Pack, opts: { days?: number; now?: Date } = {}): Promise<{ days: number; checked: number; current: number; industries: IndustrySignals[] }> {
   const now = opts.now ?? new Date(), days = opts.days ?? 30, cfg = pack.opportunities, db = getDb(), region = pack.meta.regions[0] ?? "India";
   const since = new Date(now.getTime() - days * 86_400_000), blocked = supplierBlocked(cfg);
