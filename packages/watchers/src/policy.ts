@@ -144,6 +144,19 @@ export const SOURCE_POLICY: Record<string, SourcePolicy> = {
   peso: { enabled: false, allowedMappings: [], note: "site redirects to a dead page" },
   ngt_orders: { enabled: false, allowedMappings: [], note: "no terms page; orders behind a search form" },
   kspcb_consents: { enabled: true, allowedMappings: ["explicit"], note: "SLEC proceedings PDFs from the home page; scanned, read by Haiku" },
+  // Telangana PCB approval certificates (checked Dec 1 2026): tgpcbmanifest.cgg.gov.in report pages list every CFE / CFO
+  // certificate as select options (unit name + address); no captcha or login, no robots.txt (404 on both hosts), the
+  // terms page (tgpcb.cgg.gov.in/Home/Terms) covers only copyright of linked sites. Names and addresses as facts, one
+  // read of each page a run. Checked the same day and NOT usable: Gujarat (GPCB consents sit in XGN, unreachable; its
+  // public-hearing list holds only upcoming hearings, mostly mines), Tamil Nadu (OCMMS reports need a login + captcha),
+  // Andhra Pradesh (appcb.ap.gov.in unreachable): those need an RTI. Award notices: CPPP's own site is a JS app / in
+  // maintenance, GeM contracts and bid results sit behind a captcha / CSRF token, NHAI is a JS app with no award list,
+  // IREPS disallows all; GeM's CPPP state-tender page holds a dozen stale tenders. Awards come from news collectors.
+  tgpcb_consents: { enabled: true, allowedMappings: ["explicit"], note: "CFE / CFO certificate lists (select options), names and addresses only" },
+  gpcb_consents: { enabled: false, allowedMappings: [], note: "XGN unreachable; public hearings list = a few upcoming mines" },
+  tnpcb_consents: { enabled: false, allowedMappings: [], note: "OCMMS reports behind login + captcha" },
+  nhai_awards: { enabled: false, allowedMappings: [], note: "JS app, no award list" },
+  gem_contracts: { enabled: false, allowedMappings: [], note: "captcha / CSRF token" },
   // FDA import alerts (accessdata.fda.gov/cms_ia, checked Dec 1 2026): public domain, robots.txt allows /cms_ia
   fda_import_alerts: { enabled: true, allowedMappings: ["explicit"], note: "accessdata.fda.gov/cms_ia country + alert pages, 10 s apart" },
   // GDELT DOC API (checked Dec 1 2026): free, but answered 429 even at one request per 5 s; not used

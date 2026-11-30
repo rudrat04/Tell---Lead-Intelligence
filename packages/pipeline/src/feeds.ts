@@ -3,7 +3,7 @@ import { inScope, toRegex, type Pack, type OpportunityDef } from "@tell/config";
 import { getDb, marketEvents, companySeeds, and, eq, inArray, sql } from "@tell/db";
 import { fdaLetterRows, fdaLetter, drugLetter, cpppTenders, drugAlertsFor, firmsOn, companyFromHeadline, companyKey, isSourceEnabled, type LetterRow, type Letter, type CpppRow, type AlertLink, type AlertFirm } from "@tell/watchers";
 import { withTenderImports, storeTenders, tenderFrom, type TenderRow } from "./tender-import.js";
-import { withConsentEvents, RENEWAL_OPP } from "./consent-minutes.js";
+import { withConsentEvents, RENEWAL_OPP, CONSENT_OPP, MAX_AGE_DAYS as CONSENT_MAX_AGE } from "./consent-minutes.js";
 
 /**
  * Free feeds (Dec 1 2026), each added to the pack in code as a signals collector with no roster, like imported tenders
@@ -47,6 +47,11 @@ export function withCodeFeeds(pack: Pack): Pack {
       const target = feedTarget(p, t) as { roster?: string; implies?: typeof t.implies; buyers?: string[] };
       if (target.roster) add[`${RENEWAL_OPP}:${t.roster}`] = { ...feedOpp(`Running plants: ${t.implies.supplier}`, `A running plant renewed its consent: it buys ${t.implies.what}.`, f.consent_renewals.max_age_days, target), events_from: RENEWAL_OPP } as OpportunityDef;
     }
+  }
+  // plant consents: one opportunity per target roster reading the consent events, with what a new plant buys from it
+  for (const t of f?.plant_consents?.targets ?? []) {
+    const id = `${CONSENT_OPP}:${t.roster}`, target = feedTarget(p, t) as { roster?: string; implies?: typeof t.implies; buyers?: string[] };
+    if (target.roster && !p.opportunities.opportunities[id]) add[id] = { ...feedOpp(`New plants: ${t.implies.supplier}`, `A plant just got its consent to be built or expanded: it buys ${t.implies.what}.`, CONSENT_MAX_AGE, target), events_from: CONSENT_OPP } as OpportunityDef;
   }
   if (!p.opportunities.opportunities[BRIEF_OPP]) add[BRIEF_OPP] = feedOpp("Searches from client briefs", "A signal found while building a client's sample: what the company must buy now.", 60);
   if (f?.alert_mail.enabled && !p.opportunities.opportunities[ALERT_OPP]) add[ALERT_OPP] = feedOpp("Your alert emails (Google Alerts, job alerts)", "A signal from an alert you subscribed to: what the company must buy now.", f.alert_mail.max_age_days);

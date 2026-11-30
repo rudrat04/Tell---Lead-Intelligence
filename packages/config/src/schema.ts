@@ -1038,6 +1038,13 @@ export const OpportunitiesSchema = z.object({
      *  renewals join `consent_renewals`; KSPCB_DAILY_CAP_USD 0.05 (usage_daily "haiku_kspcb") */
     kspcb: z.object({ enabled: z.boolean().default(false), per_run: z.number().int().min(0).max(5).default(1), max_age_days: z.number().int().min(1).max(400).default(120) })
       .default({ enabled: false, per_run: 1, max_age_days: 120 }),
+    /** plant consents (MPCB, KSPCB, TGPCB rows in `public_consents`): each target is a roster and what a new plant or
+     *  expansion buys from it, so a row that prints no product (a bare unit name) still routes to suppliers */
+    plant_consents: z.object({ targets: z.array(z.object({ roster: z.string(), implies: ImpliesSchema })).default([]) }).default({ targets: [] }),
+    /** Telangana pollution board certificate lists (CFE / CFO select options): new certificates above the last mark
+     *  become events, CFE -> `public_consents`, CFO -> `consent_renewals` (when that feed is on and `cfo`) */
+    tgpcb: z.object({ enabled: z.boolean().default(false), per_run: z.number().int().min(1).max(200).default(40), first_run: z.number().int().min(0).max(100).default(25), cfo: z.boolean().default(true) })
+      .default({ enabled: false, per_run: 40, first_run: 25, cfo: true }),
     /** consent renewals (MPCB rows, KSPCB rows): the plant is running, so service, AMC and O&M are bought; each target
      *  is a roster and what a renewal makes the plant buy from it (an implied need) */
     consent_renewals: z.object({
@@ -1052,7 +1059,7 @@ export const OpportunitiesSchema = z.object({
       must: pattern.optional(),
       exclude: pattern.optional(),
     }).default({ enabled: false, pages: 5 }),
-  }).default({ alert_mail: { enabled: false, per_run: 20, max_age_days: 45 }, fda_letters: { enabled: false, per_run: 4, max_age_days: 90 }, import_alerts: { enabled: false, alerts: ["66-40", "66-79"], max_age_days: 120 }, kspcb: { enabled: false, per_run: 1, max_age_days: 120 }, consent_renewals: { enabled: false, max_age_days: 180, targets: [] }, cppp: { enabled: false, pages: 5 } }),
+  }).default({ alert_mail: { enabled: false, per_run: 20, max_age_days: 45 }, fda_letters: { enabled: false, per_run: 4, max_age_days: 90 }, import_alerts: { enabled: false, alerts: ["66-40", "66-79"], max_age_days: 120 }, kspcb: { enabled: false, per_run: 1, max_age_days: 120 }, tgpcb: { enabled: false, per_run: 40, first_run: 25, cfo: true }, plant_consents: { targets: [] }, consent_renewals: { enabled: false, max_age_days: 180, targets: [] }, cppp: { enabled: false, pages: 5 } }),
   /** trades (pipeline/trades.ts): a verified need no roster covers becomes its own supplier search ("beverage filling
    *  line maker in India"), so any business that benefits can be found, not only the rosters' members */
   trades: z.object({
@@ -1177,7 +1184,7 @@ export const PackSchema = z.object({
   capabilities: CapabilitiesSchema.default({ capabilities: [] }),
   modules: ModulesSchema.default({ modules: [] }),
   opportunities: OpportunitiesSchema.default({ enabled: false, window_days: 60, max_leads: 10, min_score: 0, pool_multiplier: 2, redeliver_after_days: 30, max_people_searches: 20, max_per_opportunity: 2, news_per_day: 10, search_per_day: 8, places_per_day: 10, min_stage: "early", exclude_entity_industries: [], exclude_supplier_industries: [],
-    feeds: { alert_mail: { enabled: false, per_run: 20, max_age_days: 45 }, fda_letters: { enabled: false, per_run: 4, max_age_days: 90 }, import_alerts: { enabled: false, alerts: ["66-40", "66-79"], max_age_days: 120 }, kspcb: { enabled: false, per_run: 1, max_age_days: 120 }, consent_renewals: { enabled: false, max_age_days: 180, targets: [] }, cppp: { enabled: false, pages: 5 } },
+    feeds: { alert_mail: { enabled: false, per_run: 20, max_age_days: 45 }, fda_letters: { enabled: false, per_run: 4, max_age_days: 90 }, import_alerts: { enabled: false, alerts: ["66-40", "66-79"], max_age_days: 120 }, kspcb: { enabled: false, per_run: 1, max_age_days: 120 }, tgpcb: { enabled: false, per_run: 40, first_run: 25, cfo: true }, plant_consents: { targets: [] }, consent_renewals: { enabled: false, max_age_days: 180, targets: [] }, cppp: { enabled: false, pages: 5 } },
     trades: { enabled: true, buyers: ["Founder / CEO", "Head of Sales"], results_per_query: 10, refresh_days: 30, max_age_days: 45, per_run: 10 },
     signal_contacts: { enabled: true, titles: SIGNAL_CONTACT_TITLES, patterns: SIGNAL_CONTACT_PATTERNS, per_run: 5, refresh_days: 30 }, rosters: {}, opportunities: {} }),
 }).superRefine((p, ctx) => {
