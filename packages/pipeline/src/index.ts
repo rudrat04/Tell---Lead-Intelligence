@@ -43,3 +43,4 @@ export * from "./tender-import.js";
 export * from "./consent-minutes.js";
 export * from "./feeds.js";
 export * from "./poc.js";
+export * from "./signal-report.js";

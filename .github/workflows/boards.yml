@@ -84,6 +84,15 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           EXA_API_KEY_2: ${{ secrets.EXA_API_KEY_2 }}
+      # Weekly: which industries you can pitch (5+ signals from 3+ buyers in 30 days): totals in this log, the table on Telegram
+      - name: Signals per industry
+        if: always()
+        continue-on-error: true
+        run: pnpm signals:report 30 --telegram
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       # Weekly self-tuning proposals from your labels (never applied automatically; counts only in this log)
       - name: Tuning proposals
         if: always()
