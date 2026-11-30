@@ -30,6 +30,7 @@ import type { EventCheck, SignalOwners, LeadExplain, GovFacts, Precedent } from 
 import { precedentsFor, precedentsForEvent, type PrecedentDeps } from "./precedents.js";
 import { watchTenders, tendersToWatch, runAwardWatch, type AwardWatchDeps } from "./award-watch.js";
 import { withCodeFeeds } from "./feeds.js";
+import { crores, tooBigToBid } from "./size-fit.js";
 import { explainLead } from "@tell/extract";
 import { eventChecks, gte } from "@tell/db";
 import { tradeId, isTrade, tradesFrom, upsertTrades, activeTrades, withTrades, supplierBlocked } from "./trades.js";
@@ -265,15 +266,35 @@ async function refreshPlacesRoster(id: string, r: SearchRoster, pack: Pack, opts
   return { refreshed: due.length > 0, awards: hits, members };
 }
 
-/** Your own list into a roster (`pnpm opps import <roster> <file.csv>`, local only): name, website, region, description. */
+const LIST_COLUMNS = {
+  name: ["name", "company", "company_name", "exhibitor", "exhibitor_name", "firm", "firm_name", "organisation", "organization", "organisation_name", "organization_name", "dealer", "dealer_name", "distributor", "distributor_name", "member", "member_name", "lab", "lab_name", "laboratory_name", "broker", "broker_name", "licensee", "name_of_the_firm", "name_of_firm"],
+  website: ["website", "website_url", "web", "web_site", "url", "domain", "homepage", "site", "company_website"],
+  region: ["region", "country"],
+  description: ["description", "products", "product", "product_category", "products_services", "profile", "category", "activity", "business", "scope", "field"],
+  place: ["city", "location", "state", "address", "district"],
+} as const;
+const listKey = (k: string) => k.replace(/^\uFEFF/, "").toLowerCase().replace(/\([^)]*\)/g, " ").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+
+/** A row from any list (expo exhibitors, dealer locators, association members, official registers) as name, website,
+ *  region and description, columns found by their header names (pure; exported for tests). The city / state, when
+ *  given, is added to the description. */
+export function listRow(row: Record<string, string>): { name: string; website: string; region: string; description: string } {
+  const r = Object.fromEntries(Object.entries(row).map(([k, v]) => [listKey(k), (v ?? "").replace(/\s+/g, " ").trim()]));
+  const get = (names: readonly string[]) => names.map((n) => r[n]).find((v) => v) ?? "";
+  const place = get(LIST_COLUMNS.place), desc = get(LIST_COLUMNS.description);
+  return { name: get(LIST_COLUMNS.name), website: get(LIST_COLUMNS.website), region: get(LIST_COLUMNS.region), description: [desc, place && `(${place})`].filter(Boolean).join(" ") };
+}
+
+/** Your own list into a roster (`pnpm opps import <roster> <file.csv>`, local only): any list with a name and a website
+ *  column (see `listRow` for the header names it understands); rows without a website are skipped. */
 export async function importRoster(id: string, r: Roster, rows: Record<string, string>[], now = new Date()): Promise<{ members: number; skipped: number }> {
   let skipped = 0;
-  const ms = rows.flatMap((row) => {
-    const name = (row.name ?? row.company ?? "").trim(), site = (row.website ?? row.domain ?? "").trim();
+  const ms = rows.flatMap((raw) => {
+    const row = listRow(raw), name = row.name, site = row.website;
     const domain = site ? registrableDomain(/^https?:/i.test(site) ? site : `https://${site}`) : null;
-    const region = (row.region ?? "").trim() || (r.kind !== "usaspending_awardees" ? r.regions[0] : "") || null;
+    const region = row.region || (r.kind !== "usaspending_awardees" ? r.regions[0] : "") || null;
     if (!name || !domain) { skipped++; return []; }
-    return [{ key: companyKey(name), name, priority: 2, facts: generalFacts({ description: row.description?.trim() || null, region, found: "your list", website: `https://${domain}` }) }];
+    return [{ key: companyKey(name), name, priority: 2, facts: generalFacts({ description: row.description || null, region, found: "your list", website: `https://${domain}` }) }];
   });
   await upsertGeneral(id, ms, now);
   return { members: ms.length, skipped };
@@ -865,6 +886,8 @@ export async function gateLeads(cands: OppLead[], pack: Pack, opts: { now: Date;
       const raw = checks.get(e.url), ck = raw && { ...raw, needs: raw.needs.filter((n) => !blocked(n)) };
       const g = gateEvent(ck, op, roster, c.account.region, cfg.min_stage, e.region ?? null, op.roster, cfg.exclude_entity_industries.filter((i) => !(op.allow_entity_industries ?? []).includes(i)), opts.now);
       if (!g.ok) { dropped[g.why] = (dropped[g.why] ?? 0) + 1; continue; }
+      // a public tender far larger than the firm can bid on (selling to the winner is still open: via_winner needs pass)
+      if (ck!.gov && g.need.role !== "via_winner" && tooBigToBid(crores(`${ck!.gov.tender?.quantity ?? ""} ${ck!.gov.tender?.scope ?? ""} ${e.quote} ${ck!.happened}`), c.account.sizeBand)) { dropped["too-big"] = (dropped["too-big"] ?? 0) + 1; continue; }
       kept.push({ ...e, strength: STAGE_STRENGTH[g.stage], need: g.need, stage: g.stage, happened: ck!.happened, stageQuote: ck!.stageQuote, factQuote: ck!.quote, entitySells: ck!.entitySells, gov: ck!.gov ?? null,
         reasons: [...e.reasons.filter((r) => r.startsWith("based in")), `they will need ${g.need.what}`, `stage: ${g.stage}${ck!.stageQuote ? ` ("${ck!.stageQuote}")` : ""}`] });
     }

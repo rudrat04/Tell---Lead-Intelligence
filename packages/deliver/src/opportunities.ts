@@ -124,6 +124,9 @@ export function roleLine(l: Pick<OppLead, "events" | "precedents">, now: Date): 
     return l.precedents?.length ? `Sell to whoever wins it. The companies that won similar tenders are listed with the signal: they are the likely bidders.`
       : "Sell to whoever wins it: the bidders will need this to deliver.";
   }
+  // a public body's notice that is not a tender (a pollution direction, a quality control order, an approval): nobody
+  // bids on it; the companies it names or affects are the ones that buy
+  if (!g.tender && g.phase !== "open") return `Not a tender: reach the companies this notice affects, not the public body. They will need ${e.need.what}.`;
   return `Bid on it${g.tender?.bidDue ? `: bids due ${bidDueText(g.tender, now)}` : ""}.`;
 }
 

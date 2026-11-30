@@ -7,7 +7,7 @@ import { sheetsCall } from "./sheets.js";
  * Written with Tell's Google token (drive.file: files Tell creates); values RAW, never parsed as formulas.
  */
 
-const WIDTHS = [50, 70, 200, 150, 320, 170, 320, 90, 220, 320, 360, 160];
+const WIDTHS = [50, 70, 200, 90, 150, 320, 170, 320, 90, 220, 320, 360, 160];
 
 /** The About tab's rows (pure; exported for tests). */
 export function aboutRows(r: BriefResult): string[][] {

@@ -29,7 +29,13 @@ export const BriefSchema = z.object({
   topics: z.array(z.string().min(3)).default(["new manufacturing plant", "factory construction", "plant expansion new line"]),
   /** searches run as written, before the topic x area ones */
   queries: z.array(z.string().min(3)).default([]),
-  /** news searches for this brief (Serper; usage_daily "serper_brief", BRIEF_SEARCHES_PER_DAY 40) */
+  /** the client's own customers (a list they give you): each is searched for expansion news ("<name>" new plant OR
+   *  expansion OR facility), shown as their customer and scored higher; repeat buyers are the warmest leads */
+  watch: z.array(z.string().min(2)).default([]),
+  /** a watched customer counts wherever in the country it expands (default), not only in `regions` */
+  watch_any_region: z.boolean().default(true),
+  /** news searches for this brief (Serper; usage_daily "serper_brief", BRIEF_SEARCHES_PER_DAY 40); watched customers
+   *  are searched first, inside this budget */
   searches: z.number().int().min(0).max(60).default(18),
   /** the fact-checked event company's industry: these are left out */
   exclude_industries: z.array(z.string()).default(["real_estate", "education", "govcon", "healthcare_provider", "travel", "software", "fintech", "services", "consumer"]),
@@ -54,8 +60,10 @@ export const BriefSchema = z.object({
     /** [min ₹ crore, points], first match wins; no amount = `no_amount` */
     size_crore: tiers.default([[500, 8], [100, 6], [1, 3]]),
     no_amount: z.number().default(2),
+    /** a lead that is one of the client's own customers (`watch`) */
+    watched: z.number().default(15),
   }).default({ stage: { early: 15, committed: 30, buying: 28 }, strong: { pattern: "(?i)machin|equipment|line|press|cnc|extru|mould|compressor|furnace|assembly|bottling|process", points: 22, otherwise: 12 },
-    bonus: [], priority_area: 20, region: 10, recency: [[14, 14], [30, 9], [60, 4]], size_crore: [[500, 8], [100, 6], [1, 3]], no_amount: 2 }),
+    bonus: [], priority_area: 20, region: 10, recency: [[14, 14], [30, 9], [60, 4]], size_crore: [[500, 8], [100, 6], [1, 3]], no_amount: 2, watched: 15 }),
   /** the demo leads at the top of the sheet */
   top: z.number().int().min(1).max(10).default(3),
   /** leads whose people are looked up (Exa people search) */

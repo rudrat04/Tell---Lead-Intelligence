@@ -26,6 +26,8 @@ export const placeRe = (xs: string[]) => new RegExp(`\\b(?:${words(xs)})\\b`, "i
 export interface BriefLead {
   score: number; entity: string; title: string; url: string; date: string; stage: Stage; industry: string; sells: string; happened: string; stageQuote: string | null;
   needs: string; crore: number; area: string | null; region: string | null; also: string[]; people: SignalPerson[];
+  /** one of the client's own customers (brief `watch`) */
+  customer: string | null;
 }
 export interface BriefResult { brief: Brief; leads: BriefLead[]; counts: { stored: number; searches: number; headlines: number; checked: number; candidates: number; kept: number } }
 
@@ -40,10 +42,13 @@ export function briefQueries(b: Pick<Brief, "queries" | "topics" | "priority_are
 }
 
 const tier = (tiers: [number, number][], v: number, cmp: (a: number, b: number) => boolean) => tiers.find(([k]) => cmp(v, k))?.[1];
-/** "₹1,600 crore", "Rs 868 cr", "INR 300 Cr" -> crore (pure; exported for tests); 0 when none. */
-export const crores = (text: string) => { const m = text.match(/(?:₹|rs\.?|inr)\s?([\d,]+(?:\.\d+)?)\s?(?:crore|cr)\b/i); return m ? Number(m[1]!.replace(/,/g, "")) : 0; };
+import { crores } from "./size-fit.js";
+export { crores };
 
 export interface Candidate { entity: string; title: string; url: string; date: string; check: EventCheck }
+
+/** which watched customer a lead is (pure; exported for tests): the watch name whose distinctive word the company carries */
+export const watchedAs = (entity: string, watch: string[]) => watch.find((w) => companyWord(w) === companyWord(entity)) ?? null;
 
 /** Filter, score and keep one lead per company (pure; exported for tests). */
 export function scoreBrief(cands: Candidate[], b: Brief, now: Date): Omit<BriefLead, "people">[] {
@@ -56,14 +61,16 @@ export function scoreBrief(cands: Candidate[], b: Brief, now: Date): Omit<BriefL
     const date = Date.parse(x.date);
     if (!Number.isFinite(date) || date < since) continue;
     const text = `${x.title} ${c.happened} ${c.stageQuote ?? ""}`, needs = c.needs.map((n) => n.what).join("; ");
-    if (!inRegion.test(text) || (must && !must.test(`${needs} ${text}`)) || (exclude && exclude.test(`${x.entity} ${text}`))) continue;
+    const customer = watchedAs(x.entity, b.watch);
+    if ((!inRegion.test(text) && !(customer && b.watch_any_region)) || (must && !must.test(`${needs} ${text}`)) || (exclude && exclude.test(`${x.entity} ${text}`))) continue;
     const area = priority ? text.match(priority)?.[0] ?? null : null, region = text.match(placeRe(b.regions))?.[0] ?? text.match(inRegion)?.[0] ?? null;
     const days = Math.max(0, (now.getTime() - date) / DAY), crore = crores(text);
     let s = b.score.stage[c.stage] + (strong.test(needs) ? b.score.strong.points : b.score.strong.otherwise) + (area ? b.score.priority_area : b.score.region)
       + (tier(b.score.recency, days, (v, k) => v <= k) ?? 0) + (crore ? tier(b.score.size_crore, crore, (v, k) => v >= k) ?? b.score.no_amount : b.score.no_amount);
     for (const [re, p] of bonus) if (re.test(needs)) s += p;
+    if (customer) s += b.score.watched;
     const lead = { score: Math.min(100, Math.round(s)), entity: x.entity, title: x.title, url: x.url, date: x.date.slice(0, 10), stage: c.stage, industry: c.entityIndustry, sells: c.entitySells,
-      happened: c.happened, stageQuote: c.stageQuote, needs, crore, area, region, also: [] as string[] };
+      happened: c.happened, stageQuote: c.stageQuote, needs, crore, area, region, also: [] as string[], customer };
     // one company once: its first distinctive word ("Intuitive" and "Intuitive Surgical" are one)
     const key = companyWord(x.entity), prev = byCo.get(key);
     if (!prev) byCo.set(key, lead);
@@ -98,7 +105,10 @@ export async function runBrief(pack: Pack, b: Brief, opts: { now?: Date; searche
   const news = deps.news ?? (key ? serperNews({ apiKey: key, country: "in", timeRange: b.days > 31 ? "y" : "m" }) : null);
   const items = new Map<string, NewsItem>();
   let searches = 0;
-  if (news) for (const q of briefQueries(b, opts.searches ?? b.searches)) {
+  // watched customers first ("<name>" new plant OR expansion), then the topic x area rounds, inside one budget
+  const watchQs = b.watch.map((w) => `"${w}" new plant OR expansion OR new facility`);
+  const budget = opts.searches ?? b.searches;
+  if (news) for (const q of [...watchQs, ...briefQueries(b, Math.max(0, budget - watchQs.length))].slice(0, budget)) {
     if ((await usage.spentToday("serper_brief")) >= cap) break;
     await usage.addSpend("serper_brief", 1, cap);
     searches++;
@@ -106,8 +116,8 @@ export async function runBrief(pack: Pack, b: Brief, opts: { now?: Date; searche
   }
   const toCheck: (EventToCheck & { item: NewsItem })[] = [];
   for (const i of items.values()) {
-    if (seen.has(i.url) || !inRegion.test(i.title) || (i.postedAt && i.postedAt.getTime() < since.getTime())) continue;
     const entity = companyFromHeadline(i.title, HEADLINE_VERBS);
+    if (seen.has(i.url) || (!inRegion.test(i.title) && !(entity && b.watch_any_region && watchedAs(entity, b.watch))) || (i.postedAt && i.postedAt.getTime() < since.getTime())) continue;
     if (entity) toCheck.push({ url: i.url, quote: i.title, entityName: entity, item: i });
   }
   const { checks } = toCheck.length ? await eventChecksFor(toCheck.map(({ item: _i, ...e }) => e), pack, { now, write: true, ...(deps.events ? { deps: deps.events } : {}) }) : { checks: new Map<string, EventCheck>() };
@@ -146,8 +156,8 @@ const person = (p: SignalPerson) => [p.name, p.role, p.email ? `${p.email.addres
 
 /** The sheet's rows (pure; exported for tests): one per lead, ranked, every value plain text. */
 export function briefRows(r: BriefResult): string[][] {
-  const head = ["Rank", "Fit score", "Company", "Area / region", "What they're setting up", "Stage", "Evidence", "Date", "Link", "Why it fits", "Who to contact", "More sources"];
-  return [head, ...r.leads.map((l, i) => [String(i + 1), String(l.score), l.entity, [l.area, l.region].filter(Boolean).join(", ") || "-", l.happened || l.title, STAGE_WORD[l.stage],
+  const head = ["Rank", "Fit score", "Company", "Your customer?", "Area / region", "What they're setting up", "Stage", "Evidence", "Date", "Link", "Why it fits", "Who to contact", "More sources"];
+  return [head, ...r.leads.map((l, i) => [String(i + 1), String(l.score), l.entity, l.customer ? "Yes" : "", [l.area, l.region].filter(Boolean).join(", ") || "-", l.happened || l.title, STAGE_WORD[l.stage],
     l.title, l.date, l.url, l.needs ? `They will need: ${l.needs}` : "", l.people.length ? l.people.map(person).join("; ") : "Not found yet", l.also.join(" ")])];
 }
 
@@ -157,7 +167,7 @@ export function renderBrief(r: BriefResult): string {
   const out = [`# Sample leads: ${b.client}`, "", ...(b.sells ? [`What they do: ${b.sells}`] : []), `Regions: ${b.regions.join(", ")}${b.priority_areas.length ? ` · priority: ${b.priority_areas.join(", ")}` : ""} · last ${b.days} days`,
     `Found from ${r.counts.stored} stored signals and ${r.counts.headlines} headlines from ${r.counts.searches} searches (${r.counts.checked} fact-checked); ${r.counts.kept} kept.`, "", "## Top leads for the demo", ""];
   top.forEach((l, i) => {
-    out.push(`### ${i + 1}. ${l.entity}${l.area || l.region ? `, ${l.area ?? l.region}` : ""} · fit ${l.score}`, `- Setting up: ${l.happened || l.title}`, `- Stage: ${STAGE_WORD[l.stage]}${l.stageQuote ? ` ("${l.stageQuote}")` : ""}`,
+    out.push(`### ${i + 1}. ${l.entity}${l.area || l.region ? `, ${l.area ?? l.region}` : ""} · fit ${l.score}${l.customer ? " · their customer" : ""}`, `- Setting up: ${l.happened || l.title}`, `- Stage: ${STAGE_WORD[l.stage]}${l.stageQuote ? ` ("${l.stageQuote}")` : ""}`,
       `- Evidence: ${l.title}, ${l.date}: ${l.url}`, ...(l.needs ? [`- They will need: ${l.needs}`] : []),
       `- Who to contact: ${l.people.length ? l.people.map(person).join("; ") : "not found yet"}`, "");
   });

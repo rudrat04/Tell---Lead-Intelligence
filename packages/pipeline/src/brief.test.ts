@@ -47,11 +47,17 @@ describe("client briefs", () => {
     // committed 30 + strong need 22 + priority area 20 + recent 14 + ₹779 cr 8 + crane bonus 6 = 100
     expect(got[0]!.score).toBe(100);
   });
+  it("a watched customer counts outside the regions and scores higher", () => {
+    const b2 = { ...brief, watch: ["Litware Steel Ltd"] };
+    const got = scoreBrief([cand({ entity: "Litware Steel", title: "Litware Steel adds assembly line in Pune" })], b2, NOW);
+    expect(got.map((l) => [l.entity, l.customer])).toEqual([["Litware Steel", "Litware Steel Ltd"]]);
+    expect(scoreBrief([cand({ entity: "Litware Steel", title: "Litware Steel adds assembly line in Pune" })], { ...b2, watch_any_region: false }, NOW)).toEqual([]);
+  });
   it("rows and page carry the lead, its source and who to call", () => {
     const leads = scoreBrief([cand({})], brief, NOW).map((l) => ({ ...l, people: [{ name: "Ada Example", role: "Plant Head", linkedin: null, email: { address: "ada@contoso.example", status: "verified" as const, note: "x" } }] }));
     const r = { brief, leads, counts: { stored: 1, searches: 2, headlines: 9, checked: 3, candidates: 1, kept: 1 } };
-    expect(briefRows(r)[1]!.slice(0, 3)).toEqual(["1", "100", "Contoso Motors"]);
-    expect(briefRows(r)[1]![10]).toBe("Ada Example, Plant Head, ada@contoso.example (verified)");
+    expect(briefRows(r)[1]!.slice(0, 4)).toEqual(["1", "100", "Contoso Motors", ""]);
+    expect(briefRows(r)[1]![11]).toBe("Ada Example, Plant Head, ada@contoso.example (verified)");
     expect(renderBrief(r)).toMatch(/### 1\. Contoso Motors, Hosur · fit 100[\s\S]*## Asked for, not covered by a free source\n\n- machinery imports \(paid data\)/);
   });
 });

@@ -51,3 +51,27 @@ Then run the workflows once from the Actions tab (`workflow_dispatch`). GitHub c
 - **Digest**: a dedicated Gmail + Google Cloud OAuth client (steps arrive with the digest feature).
 - **Google Sheet**: a service account.
 - **ICANN CZDS** access, for lookalike-domain signals (approval takes time).
+
+## Adding companies from your own lists (client sourcing)
+
+Company searches and Google Maps miss many owner-run firms. Lists you download yourself fill the gap, imported into a
+roster (the companies you pitch) with one command, locally:
+
+```bash
+pnpm opps import <roster-id> <file.csv>
+```
+
+Any CSV with a company name and a website column works; headers are matched by name, so most lists import as they come:
+
+| Field | Headers understood |
+|---|---|
+| Name | name, company, company name, exhibitor (name), firm (name), name of the firm, organisation / organization (name), dealer (name), distributor (name), member (name), lab (name), laboratory name, broker (name), licensee |
+| Website | website, website url, web, web site, url, domain, homepage, site, company website |
+| Region | region, country (else the roster's first region) |
+| Description | description, products, product, product category, products services, profile, category, activity, business, scope, field |
+| Place | city, location, state, address, district (added to the description) |
+
+Rows without a website are skipped: every company still has to be proven on its own site, like any other. Good free
+lists: expo exhibitor directories (often PDF: copy to a sheet), OEM dealer and partner locators, association member
+directories, and official registers (licensed customs brokers, NABL labs, QCI-NABET consultants, insurance brokers,
+DISCOM-empanelled solar vendors). `pnpm pack:map` lists the roster ids.

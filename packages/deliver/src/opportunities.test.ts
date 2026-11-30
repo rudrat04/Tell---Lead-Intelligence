@@ -198,6 +198,8 @@ describe("public tenders", () => {
     expect(roleLine({ ...tender, events: [{ ...tender.events[0]!, need: { ...need, role: "direct" } }] }, NOW)).toBe("Bid on it: bids due 15 Dec 2026 (24 days left).");
     expect(roleLine({ ...tender, events: [{ ...tender.events[0]!, gov: { ...gov, phase: "awarded", winner: { name: "Tailspin Energy", quote: "q" } } }] }, NOW)).toContain("Sell to the winner, Tailspin Energy");
     expect(roleLine(lead, NOW)).toBeNull();
+    // a public notice that is not a tender (a pollution direction, a quality order): nobody bids on it
+    expect(roleLine({ ...tender, events: [{ ...tender.events[0]!, need: { ...need, role: "direct" }, gov: { ...gov, phase: "planned", tender: null } }] }, NOW)).toMatch(/^Not a tender: reach the companies this notice affects/);
   });
   it("precedents are shown as past winners, never as bidders", () => {
     expect(precedentText(tender.precedents![0]!)).toBe("Contoso Renewables · from Fabrikam Power · 500 MWh · Rs 2.8 lakh/MW/month (Mar 2026)");

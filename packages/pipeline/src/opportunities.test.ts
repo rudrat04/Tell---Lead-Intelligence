@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { loadFixturePack, OpportunitySchema } from "@tell/config";
 import { domainLists } from "@tell/people";
-import { newsEvents, searchMembers, placesMembers, isLive, eventsOpp, rosterRecords, storedGeneral } from "./opportunities.js";
+import { newsEvents, searchMembers, placesMembers, listRow, isLive, eventsOpp, rosterRecords, storedGeneral } from "./opportunities.js";
 
 const NOW = new Date("2026-11-21T00:00:00Z");
 const newsOpp = OpportunitySchema.parse({
@@ -33,6 +33,14 @@ describe("news events", () => {
     expect(eventsOpp("a", newsOpp as never)).toBe("a");
     const e = storedGeneral({ key: "s1", entityName: "Contoso", entityKey: "contoso", eventDate: NOW, quote: "q", url: "u", facts: { region: "India", strength: 4, accountId: "acc1", domain: "contoso.example" } })!;
     expect(e).toMatchObject({ region: "India", strength: 4, entityAccountId: "acc1", entityDomain: "contoso.example" });
+  });
+});
+
+describe("your lists", () => {
+  it("reads exhibitor, dealer and register lists by their own header names", () => {
+    expect(listRow({ "Exhibitor Name": " Contoso Cranes ", "Website URL": "contoso-cranes.example", "Product Category": "EOT cranes", City: "Pune" }))
+      .toEqual({ name: "Contoso Cranes", website: "contoso-cranes.example", region: "", description: "EOT cranes (Pune)" });
+    expect(listRow({ "Name of the Firm": "Fabrikam Brokers", Web: "https://fabrikam.example", Country: "India" })).toMatchObject({ name: "Fabrikam Brokers", website: "https://fabrikam.example", region: "India" });
   });
 });
 

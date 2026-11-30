@@ -131,7 +131,7 @@ export async function eventChecksFor(evs: EventToCheck[], pack: Pack, opts: { no
   return { checks, made, failed };
 }
 
-export type GateResult = { ok: true; need: EventNeed; stage: Stage } | { ok: false; why: "unchecked" | "unclear" | "no-need" | "early" | "no-place" | "elsewhere" | "peer" | "not-their-trade" | "excluded-industry" | "bid-closed" };
+export type GateResult = { ok: true; need: EventNeed; stage: Stage } | { ok: false; why: "unchecked" | "unclear" | "no-need" | "early" | "no-place" | "elsewhere" | "peer" | "not-their-trade" | "excluded-industry" | "bid-closed" | "too-big" };
 
 /**
  * Does this verified event make a lead for a company in this supplier group (pure; exported for tests)?
