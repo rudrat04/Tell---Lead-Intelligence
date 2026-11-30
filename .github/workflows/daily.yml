@@ -86,7 +86,9 @@ jobs:
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
       # JSearch (Google for Jobs: LinkedIn/Naukri/Indeed listings) before the diff, so boards it finds get today's baseline
+      # Legacy digest only (company as the lead): skipped unless the repo variable LEGACY_LEADS=on (Nov 30 2026).
       - name: JSearch roles
+        if: vars.LEGACY_LEADS == 'on'
         continue-on-error: true
         run: pnpm jsearch
         env:
@@ -97,15 +99,19 @@ jobs:
 
       # a rotating slice of discovery every day (Workable query x location, Common Crawl tenants), so the set of
       # companies keeps growing between the weekly runs; never blocks the digest
+      # Legacy digest only (company as the lead): skipped unless the repo variable LEGACY_LEADS=on (Nov 30 2026).
       - name: Discover new companies (daily slice)
+        if: vars.LEGACY_LEADS == 'on'
         continue-on-error: true
         timeout-minutes: 15
         run: pnpm boards:discover --daily
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
+      # Legacy digest only (company as the lead): skipped unless the repo variable LEGACY_LEADS=on (Nov 30 2026).
       - name: Job boards diff
         id: boards
+        if: vars.LEGACY_LEADS == 'on'
         continue-on-error: true # a board outage must not stop scoring/digest; the digest reports it
         run: pnpm boards:check
         env:
@@ -113,7 +119,9 @@ jobs:
 
       # Fallback only: runs the tick here if no tick has run in the last 2 hours (scheduler down),
       # so it never overlaps a regular tick and double-spends Haiku.
+      # Legacy digest only (company as the lead): skipped unless the repo variable LEGACY_LEADS=on (Nov 30 2026).
       - name: Tick (fallback, only if stale)
+        if: vars.LEGACY_LEADS == 'on'
         continue-on-error: true
         run: pnpm tick --if-stale-minutes 120
         env:

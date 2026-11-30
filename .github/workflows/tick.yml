@@ -37,7 +37,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      # HN + web search for the legacy digest (company as the lead): skipped unless LEGACY_LEADS=on (Nov 30 2026).
+      # The niche queue below stays: it resolves the companies of niche records the opportunity collectors read.
       - name: Run tick
+        if: vars.LEGACY_LEADS == 'on'
         run: pnpm tick
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

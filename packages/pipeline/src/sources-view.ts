@@ -22,7 +22,7 @@ export function sourceFlags(s: SourceDef, pack: unknown, opts: { now?: Date; leg
   const scope = (pack as { meta?: { regions?: string[] } } | null)?.meta?.regions ?? [];
   const regionPaused = scope.length > 0 && s.regions.length > 0 && !s.regions.some((r) => scope.includes(r));
   if ((s.status === "paused" || s.status === "retired") && on === true && s.run.workflow && !regionPaused) out.push(`${s.status} here but on in the pack`);
-  if (running && s.serves.length === 1 && s.serves[0] === "legacy" && !opts.legacyOn && s.run.workflow && on !== false)
+  if (running && s.serves.length === 1 && s.serves[0] === "legacy" && !opts.legacyOn && s.run.workflow && on !== false && !s.run.legacyGated?.length)
     out.push(`runs ${s.run.workflow === "tick" ? "every tick" : s.run.workflow} for the legacy digest, which is off (LEGACY_LEADS)`);
   return out;
 }
@@ -44,7 +44,8 @@ export function formatSources(pack: unknown, used: Record<string, CapUse>, opts:
       const on = s.pack ? packSwitch(pack, s.pack) : null;
       const sw = on === null ? "" : on ? " · pack: on" : " · pack: OFF";
       lines.push(`  ${s.status.toUpperCase().padEnd(7)} ${s.id.padEnd(18)} ${s.label}`);
-      lines.push(`          since ${s.since} · ${s.run.workflow ? `${s.run.workflow}: ` : ""}${s.run.command}${sw}`);
+      const gated = s.run.legacyGated?.length && !opts.legacyOn ? " · skipped while LEGACY_LEADS is off" : "";
+      lines.push(`          since ${s.since} · ${s.run.workflow ? `${s.run.workflow}: ` : ""}${s.run.command}${sw}${gated}`);
       const caps = s.caps.map((c) => capText(c, c.usage ? used[c.usage] : undefined));
       if (caps.length) lines.push(`          caps: ${caps.join(", ")}`);
       const flags = sourceFlags(s, pack, opts);

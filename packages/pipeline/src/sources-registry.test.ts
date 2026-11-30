@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SOURCES, SHARED_WATCHER_FILES, packSwitch, loadFixturePack } from "@tell/config";
+import { parse } from "yaml";
 import { SOURCE_POLICY } from "@tell/watchers";
 
 /** The source registry (packages/config/src/sources-registry.ts) held to the code, so it can't drift. */
@@ -62,6 +63,19 @@ describe("source registry", () => {
       const want = c.workflow ?? c.default;
       if (vals.some((v) => v !== want)) wrong.push(`${s.id}: ${c.env} is ${[...new Set(vals)].join(" / ")} in the workflows, ${want} here`);
       if (c.workflow != null && !vals.length) wrong.push(`${s.id}: ${c.env} has a workflow value here but no workflow sets it`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("a legacy-only source's workflow steps run only with LEGACY_LEADS=on", () => {
+    const steps = readdirSync(join(ROOT, ".github/workflows")).filter((f) => f.endsWith(".yml"))
+      .flatMap((f) => Object.values((parse(readFileSync(join(ROOT, ".github/workflows", f), "utf8")) as { jobs: Record<string, { steps?: { run?: string; if?: string }[] }> }).jobs)
+        .flatMap((j) => (j.steps ?? []).map((st) => ({ file: f, run: String(st.run ?? "").trim(), if: String(st.if ?? "") }))));
+    const wrong: string[] = [];
+    for (const s of SOURCES) for (const cmd of s.run.legacyGated ?? []) {
+      const mine = steps.filter((st) => st.run.startsWith(cmd));
+      if (!mine.length) wrong.push(`${s.id}: no workflow step runs "${cmd}"`);
+      for (const st of mine) if (!/vars\.LEGACY_LEADS == 'on'/.test(st.if)) wrong.push(`${s.id}: "${st.run}" in ${st.file} runs without LEGACY_LEADS`);
     }
     expect(wrong).toEqual([]);
   });

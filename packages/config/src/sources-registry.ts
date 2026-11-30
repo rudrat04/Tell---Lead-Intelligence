@@ -49,7 +49,10 @@ export interface SourceDef {
   /** the pack setting that turns it on (dotted path from the loaded pack), when there is one */
   pack?: string;
   /** the command that runs it, and the workflow that runs the command (none = local only / on demand) */
-  run: { command: string; workflow?: "tick" | "daily" | "boards" | "enrich" | "drafts" };
+  run: { command: string; workflow?: "tick" | "daily" | "boards" | "enrich" | "drafts";
+    /** workflow commands (prefixes of a step's `run:`) that run only with the repo variable LEGACY_LEADS=on: a source
+     *  that feeds only the paused legacy digest (the registry test checks every such step is gated) */
+    legacyGated?: string[] };
   /** caps set in code (pack-level caps such as news_per_day live in the pack and print with it) */
   caps: SourceCap[];
   /** what it writes: signal types, event opportunities or tables */
@@ -133,11 +136,12 @@ export const SOURCES: SourceDef[] = [
     writes: "award_watch, event_checks.gov.winner", files: ["packages/pipeline/src/award-watch.ts", "packages/extract/src/award-check.ts"] },
 
   // ------------------------------------------------------------------ niche public records (pnpm niche)
-  { id: "niche_news_events", label: "India niche events from news headlines (SME IPO, approvals, PLI)", kind: "news", status: "active", since: "2026-11-20", serves: ["legacy"],
+  { id: "niche_news_events", label: "India niche events from news headlines (SME IPO, approvals, PLI)", kind: "news", status: "active", since: "2026-11-20", serves: ["opportunities", "legacy"],
+    note: "its signals feed the signals collectors (projects, order wins, SME IPOs)",
     terms: ["web_search"], regions: IN, pack: "sources.niche.news_events", run: { command: "pnpm niche news", workflow: "daily" },
     caps: [], writes: "signals; usage serper_news_events (sources.niche.news_per_day)", files: ["packages/pipeline/src/niche.ts"] },
-  { id: "us_public_records", label: "US public records (openFDA, USASpending, CMS, NPPES, SAM, Socrata, ClinicalTrials)", kind: "public_record", status: "paused", since: "2026-11-20",
-    note: "outside the working regions (pack.yaml regions)", serves: ["legacy"],
+  { id: "us_public_records", label: "US public records (openFDA, USASpending, CMS, NPPES, SAM, Socrata, ClinicalTrials)", kind: "public_record", status: "active", since: "2026-11-20",
+    note: "records outside the working regions are skipped; openFDA ANDA approvals still feed an India roster", serves: ["opportunities", "legacy"],
     terms: ["openfda", "usaspending", "cms_provider_data", "nppes", "sam", "socrata", "clinicaltrials"], regions: US, pack: "sources.niche", run: { command: "pnpm niche", workflow: "daily" },
     caps: [], writes: "signals (niche types), niche_queue", files: ["packages/watchers/src/gov.ts", "packages/watchers/src/gov2.ts", "packages/pipeline/src/niche.ts"] },
   { id: "form_d", label: "SEC Form D raises", kind: "public_record", status: "paused", since: "2026-11-14", note: "US only; outside the working regions", serves: ["legacy"],
@@ -149,37 +153,38 @@ export const SOURCES: SourceDef[] = [
 
   // ------------------------------------------------------------------ legacy digest sources (company as the lead)
   { id: "hn", label: "Hacker News (Algolia)", kind: "news", status: "active", since: "2026-11-12", serves: ["legacy"],
-    terms: ["hn"], regions: ANY, pack: "sources.hn.enabled", run: { command: "pnpm tick", workflow: "tick" },
+    terms: ["hn"], regions: ANY, pack: "sources.hn.enabled", run: { command: "pnpm tick", workflow: "tick", legacyGated: ["pnpm tick"] },
     caps: [{ env: "HAIKU_DAILY_CAP_USD", default: 0.06, per: "day", usage: "haiku", usd: true }], writes: "signals, person_leads", files: ["packages/watchers/src/hn.ts"] },
   { id: "reddit", label: "Reddit", kind: "news", status: "paused", since: "2026-11-12", note: "waiting on Reddit API approval", serves: ["legacy"],
     terms: ["reddit"], regions: ANY, pack: "sources.reddit.enabled", run: { command: "pnpm tick", workflow: "tick" },
     caps: [], writes: "signals, person_leads", files: ["packages/watchers/src/reddit.ts"] },
   { id: "web_search", label: "Web search for public help-me posts (Serper)", kind: "search", status: "active", since: "2026-11-14", serves: ["legacy"],
-    terms: ["web_search"], regions: IN, pack: "sources.web_search.enabled", run: { command: "pnpm tick", workflow: "tick" },
+    terms: ["web_search"], regions: IN, pack: "sources.web_search.enabled", run: { command: "pnpm tick", workflow: "tick", legacyGated: ["pnpm tick"] },
     caps: [], writes: "signals, person_leads; usage serper (sources.web_search.per_day)", files: ["packages/watchers/src/web-search.ts", "packages/pipeline/src/scheduled.ts"] },
   { id: "yc", label: "YC directory, company and jobs pages", kind: "job_board", status: "active", since: "2026-11-12", serves: ["legacy"],
-    terms: [], regions: ANY, pack: "sources.yc.enabled", run: { command: "pnpm boards:discover / boards:check / watch", workflow: "daily" },
+    terms: [], regions: ANY, pack: "sources.yc.enabled", run: { command: "pnpm boards:discover / boards:check / watch", workflow: "daily", legacyGated: ["pnpm boards:discover", "pnpm boards:check", "pnpm watch"] },
     caps: [], writes: "accounts, job_boards, jobs, signals", files: ["packages/watchers/src/yc.ts"] },
   { id: "ats_boards", label: "Greenhouse / Lever / Ashby boards", kind: "job_board", status: "active", since: "2026-11-12", serves: ["legacy"],
-    terms: [], regions: ANY, run: { command: "pnpm boards:check", workflow: "daily" },
+    terms: [], regions: ANY, run: { command: "pnpm boards:check", workflow: "daily", legacyGated: ["pnpm boards:check"] },
     caps: [], writes: "jobs (daily diff), signals", files: ["packages/watchers/src/ats-boards.ts", "packages/watchers/src/board-links.ts"] },
   { id: "india_ats", label: "Keka / Freshteam tenants (Common Crawl index)", kind: "job_board", status: "active", since: "2026-11-13", serves: ["legacy"],
-    terms: ["keka", "freshteam"], regions: IN, run: { command: "pnpm boards:discover", workflow: "boards" },
+    terms: ["keka", "freshteam"], regions: IN, run: { command: "pnpm boards:discover", workflow: "boards", legacyGated: ["pnpm boards:discover"] },
     caps: [], writes: "accounts, job_boards", files: ["packages/watchers/src/india-ats.ts", "packages/watchers/src/commoncrawl.ts"] },
   { id: "workable", label: "Workable job search", kind: "job_board", status: "active", since: "2026-11-13", serves: ["legacy"],
-    terms: ["workable"], regions: IN, pack: "sources.workable.enabled", run: { command: "pnpm boards:discover --daily", workflow: "daily" },
+    terms: ["workable"], regions: IN, pack: "sources.workable.enabled", run: { command: "pnpm boards:discover --daily", workflow: "daily", legacyGated: ["pnpm boards:discover"] },
     caps: [], writes: "accounts, job_boards", files: ["packages/watchers/src/workable.ts"] },
   { id: "portfolios", label: "VC portfolio pages", kind: "job_board", status: "active", since: "2026-11-14", serves: ["legacy"],
-    terms: ["portfolio"], regions: ANY, pack: "sources.portfolios", run: { command: "pnpm boards:discover --portfolios-only", workflow: "boards" },
+    terms: ["portfolio"], regions: ANY, pack: "sources.portfolios", run: { command: "pnpm boards:discover --portfolios-only", workflow: "boards", legacyGated: ["pnpm boards:discover"] },
     caps: [], writes: "accounts", files: ["packages/watchers/src/portfolio.ts"] },
   { id: "jsearch", label: "JSearch (Google for Jobs) GTM roles", kind: "job_board", status: "paused", since: "2026-11-14", note: "off in the pack so the quota goes to plant / site hiring (opps_jobs)", serves: ["legacy"],
-    terms: [], regions: IN, pack: "sources.jsearch.enabled", run: { command: "pnpm jsearch", workflow: "daily" },
+    terms: [], regions: IN, pack: "sources.jsearch.enabled", run: { command: "pnpm jsearch", workflow: "daily", legacyGated: ["pnpm jsearch"] },
     caps: [], writes: "accounts, jobs; usage jsearch (monthly quota)", files: ["packages/watchers/src/jsearch.ts", "packages/pipeline/src/discover-jsearch.ts"] },
-  { id: "funding_news", label: "Funding news (Serper news + Exa)", kind: "news", status: "active", since: "2026-11-19", serves: ["legacy"],
+  { id: "funding_news", label: "Funding news (Serper news + Exa)", kind: "news", status: "active", since: "2026-11-19", serves: ["opportunities", "legacy"],
+    note: "funding_raise signals feed a signals collector (office fit-out)",
     terms: ["funding_news"], regions: IN, pack: "sources.funding_news.enabled", run: { command: "pnpm funding", workflow: "daily" },
     caps: [], writes: "accounts, signals funding_raise; usage serper_news, exa_funding", files: ["packages/watchers/src/funding-news.ts", "packages/pipeline/src/discover-funding.ts"] },
   { id: "account_watch", label: "Weekly account watch: homepage, DNS, tools, CT logs, PageSpeed", kind: "search", status: "active", since: "2026-11-14", serves: ["legacy"],
-    terms: ["certspotter"], regions: ANY, run: { command: "pnpm watch", workflow: "boards" },
+    terms: ["certspotter"], regions: ANY, run: { command: "pnpm watch", workflow: "boards", legacyGated: ["pnpm watch"] },
     caps: [{ env: "CERTSPOTTER_PER_RUN", default: 9, per: "run" }, { env: "PAGESPEED_PER_RUN", default: 40, per: "run" }],
     writes: "signals (watch states)", files: ["packages/watchers/src/infra.ts", "packages/watchers/src/pagespeed.ts", "packages/watchers/src/site.ts", "packages/pipeline/src/infra-watch.ts"] },
   { id: "gigs", label: "Freelance gigs (Remote OK, Himalayas, HN)", kind: "job_board", status: "paused", since: "2026-11-12", note: "off for the operator since 22 Nov 2026", serves: ["legacy"],

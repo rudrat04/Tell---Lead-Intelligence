@@ -31,7 +31,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm boards:discover
+      # legacy digest only (YC, ATS boards, Keka / Freshteam, Workable, portfolios): skipped unless LEGACY_LEADS=on
+      - name: Discover companies and boards
+        if: vars.LEGACY_LEADS == 'on'
+        run: pnpm boards:discover
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
@@ -58,7 +61,10 @@ jobs:
       - run: pnpm db:migrate
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      - run: pnpm watch
+      # legacy digest only (watch states on accounts): skipped unless LEGACY_LEADS=on
+      - name: Account watch
+        if: vars.LEGACY_LEADS == 'on'
+        run: pnpm watch
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           # SEC asks for a contact email in the User-Agent (Form D); unset = skipped. Cert Spotter key optional.
@@ -68,7 +74,7 @@ jobs:
           PAGESPEED_API_KEY: ${{ secrets.PAGESPEED_API_KEY }}
       # Weekly: people search for the best eligible accounts, so the daily digest can name a contact for more of them
       - name: Contact backfill
-        if: always()
+        if: always() && vars.LEGACY_LEADS == 'on'
         continue-on-error: true
         run: pnpm contacts:backfill
         env:
@@ -77,7 +83,7 @@ jobs:
           EXA_API_KEY_2: ${{ secrets.EXA_API_KEY_2 }}
       # Weekly: past clients (pnpm network clients) who started a new job in the last 90 days (counts only)
       - name: Champion watch
-        if: always()
+        if: always() && vars.LEGACY_LEADS == 'on'
         continue-on-error: true
         run: pnpm network champions
         env:
@@ -95,7 +101,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       # Weekly self-tuning proposals from your labels (never applied automatically; counts only in this log)
       - name: Tuning proposals
-        if: always()
+        if: always() && vars.LEGACY_LEADS == 'on'
         continue-on-error: true
         run: pnpm tune
         env:

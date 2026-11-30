@@ -99,7 +99,7 @@ weekly:          boards:discover (YC → ICP hard filters → accounts + job_boa
 
 Before changing an area, read its section in `docs/invariants.md` (Core rules · Opportunity leads · Niche public records · People and email · Delivery · Legacy digest). New invariants go there, one bullet each, not here.
 
-- **The product today is opportunity leads** (`pnpm opps`): an event at one company is a lead for OTHER companies that can sell into it. The company-as-lead digest, same-day alerts and follow-ups run only with `LEGACY_LEADS=on`.
+- **The product today is opportunity leads** (`pnpm opps`): an event at one company is a lead for OTHER companies that can sell into it. The company-as-lead digest, same-day alerts and follow-ups run only with `LEGACY_LEADS=on`, and so do the sources only it uses (Nov 30 2026): the tick (HN, web search), JSearch GTM roles, daily and weekly board discovery, the board diff, the account watch, contact backfill, champion watch and tuning. Funding news and `pnpm niche` keep running: signals collectors read their signals. A source gated this way lists its steps in the registry's `legacyGated`, and a test fails if a step runs without the check.
 - **Every news / signal lead is fact-checked against its own text** (`extract/event-check.ts`): quotes word for word or the event is unclear. Bump `EVENT_CHECK_VERSION` when the prompt or checks change.
 - **Proof of fit**: a news / signal lead goes out only when the beneficiary's own site shows it sells what the event needs (a quote found word for word).
 - **Never guess a domain, an email or a phone.** One candidate domain must match the name; only `verified` or `observed` emails are shown.

@@ -21,6 +21,9 @@ describe("pnpm sources", () => {
     expect(sourceFlags(s, {}, { now })).toEqual(["runs daily for the legacy digest, which is off (LEGACY_LEADS)"]);
     expect(sourceFlags(s, {}, { now, legacyOn: true })).toEqual([]);
     expect(sourceFlags(src({ serves: ["legacy"], run: { command: "pnpm x" } }), {}, { now })).toEqual([]); // local only
+    const gated = src({ serves: ["legacy"], run: { command: "pnpm x", workflow: "daily", legacyGated: ["pnpm x"] } });
+    expect(sourceFlags(gated, {}, { now })).toEqual([]); // its steps are gated
+    expect(formatSources({}, {}, { now, sources: [gated] })).toMatch(/daily: pnpm x · skipped while LEGACY_LEADS is off/);
   });
   it("the text groups by product and shows today's use against each cap", () => {
     const t = formatSources({}, { qev: { used: 12 } }, { now, sources: [src({ caps: [{ env: "QEV_PER_DAY", default: 90, per: "day", usage: "qev" }] }), src({ id: "y", serves: ["shared"], status: "paused" })] });
