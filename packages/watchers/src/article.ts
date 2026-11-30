@@ -46,8 +46,10 @@ export function noticePdfLinks(html: string, base: string): string[] {
 
 const PDF_MAX_BYTES = 8_000_000, PDF_MAX_CHARS = 12_000, PDF_PAGES = 20;
 /** The text of a public PDF (a tender notice): robots.txt respected, public hosts only, at most 8 MB and the first 20
- *  pages, cut to 12,000 characters. Null when it can't be read (scanned images have no text). */
-export async function readPdf(url: string, timeoutMs = 20_000): Promise<{ url: string; text: string } | null> {
+ *  pages, cut to 12,000 characters (`limits` raise them for a long record such as a board's consent minutes; the
+ *  fact-check's budget relies on the defaults). Null when it can't be read (scanned images have no text). */
+export async function readPdf(url: string, timeoutMs = 20_000, limits: { maxBytes?: number; maxPages?: number; maxChars?: number } = {}): Promise<{ url: string; text: string } | null> {
+  const maxBytes = limits.maxBytes ?? PDF_MAX_BYTES, maxPages = limits.maxPages ?? PDF_PAGES, maxChars = limits.maxChars ?? PDF_MAX_CHARS;
   let u: URL;
   try { u = new URL(url); } catch { return null; }
   if ((u.protocol !== "https:" && u.protocol !== "http:") || BLOCKED_HOSTS.test(u.hostname)) return null;
@@ -55,18 +57,18 @@ export async function readPdf(url: string, timeoutMs = 20_000): Promise<{ url: s
   try {
     const res = await publicFetch(u, { headers: { "user-agent": userAgent(), accept: "application/pdf" }, redirect: "follow", signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok || !/pdf|octet-stream/i.test(res.headers.get("content-type") ?? "pdf")) return null;
-    if (Number(res.headers.get("content-length") ?? 0) > PDF_MAX_BYTES) return null;
+    if (Number(res.headers.get("content-length") ?? 0) > maxBytes) return null;
     const buf = new Uint8Array(await res.arrayBuffer());
-    if (buf.byteLength > PDF_MAX_BYTES || String.fromCharCode(...buf.slice(0, 4)) !== "%PDF") return null;
+    if (buf.byteLength > maxBytes || String.fromCharCode(...buf.slice(0, 4)) !== "%PDF") return null;
     const { getDocumentProxy } = await import("unpdf");
     const doc = await getDocumentProxy(buf, { verbosity: 0 });
     const pages: string[] = [];
-    for (let i = 1; i <= Math.min(doc.numPages, PDF_PAGES); i++) {
+    for (let i = 1; i <= Math.min(doc.numPages, maxPages); i++) {
       const page = await doc.getPage(i);
       const tc = await page.getTextContent();
       pages.push(tc.items.map((x) => ("str" in x ? x.str : "")).join(" "));
     }
-    const text = pages.join("\n").replace(/[ \t]+/g, " ").replace(/\n{2,}/g, "\n").trim().slice(0, PDF_MAX_CHARS);
+    const text = pages.join("\n").replace(/[ \t]+/g, " ").replace(/\n{2,}/g, "\n").trim().slice(0, maxChars);
     return text.length >= 200 ? { url: res.url || u.toString(), text } : null;
   } catch {
     return null;

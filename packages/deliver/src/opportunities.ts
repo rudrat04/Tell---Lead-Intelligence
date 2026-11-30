@@ -1,5 +1,5 @@
 import type { Pack } from "@tell/config";
-import { collectOpportunities, rankOpportunityLeads, reachText, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, pendingAwards, markAwardNotified, peopleAt, withTenderImports, type OppLead, type OppRunStats, type PendingAward } from "@tell/pipeline";
+import { collectOpportunities, rankOpportunityLeads, reachText, activeTrades, withTrades, timingLine, istDay, neonUsage, WRITER_USAGE, pendingAwards, markAwardNotified, peopleAt, withTenderImports, withConsentEvents, runConsentMinutes, type OppLead, type OppRunStats, type PendingAward } from "@tell/pipeline";
 import { entityKey } from "@tell/intel";
 import { WriterClient, HaikuClient, writerEffort, writeOpportunityDraft, type OppDraftInput, type LlmClient, type GovFacts, type Precedent } from "@tell/extract";
 import { firstName, type Contact } from "@tell/people";
@@ -452,7 +452,8 @@ async function awardNotices(pack: Pack, now: Date, real: boolean): Promise<{ msg
 }
 
 export interface OppDigestResult extends Partial<OppRunStats> { status: "sent" | "dry" | "skipped" | "empty"; reason?: string; telegram?: number; sheetRows?: number; leads: number; shown?: OppLead[]; awardsSent?: number;
-  tenderMail?: { mails: number; tenders: number } | { skipped: string } }
+  tenderMail?: { mails: number; tenders: number } | { skipped: string };
+  consents?: { minutes: number; rows: number; events: number; failed: number } | { skipped: string } }
 
 export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean; test?: boolean; skipCollect?: boolean; only?: "roster" | "events" | "match"; force?: boolean; again?: boolean }): Promise<OppDigestResult> {
   const { pack } = opts;
@@ -465,11 +466,14 @@ export async function runOpportunityDigest(opts: { pack: Pack; dryRun?: boolean;
   }
   // tender alerts in your mailbox first: their tenders are today's signals too (facts, written on dry runs as well)
   const tenderMail = !opts.skipCollect && (!opts.only || opts.only === "events") ? await runTenderMail(pack, { now }).catch(() => null) : null;
+  // and the pollution board's newly posted consent minutes (pipeline/consent-minutes.ts): each plant consent is a signal
+  const consentRun = !opts.skipCollect && (!opts.only || opts.only === "events") ? await runConsentMinutes(pack, { now }).catch(() => null) : null;
+  const consents = consentRun ? (consentRun.status === "ok" ? { minutes: consentRun.minutes, rows: consentRun.rows, events: consentRun.events, failed: consentRun.failed } : { skipped: consentRun.reason ?? "" }) : undefined;
   // (the collection hands back the pack with today's trades in it; never spread into the counts: CI logs are public)
-  const { pack: withT, ...collected } = opts.skipCollect ? { pack: withTrades(withTenderImports(pack), await activeTrades(pack, now)) } : await collectOpportunities(pack, { now, only: opts.only, force: opts.force });
-  if (opts.only) return { status: "dry", ...collected, leads: 0, ...(tenderMail?.status === "ok" ? { tenderMail: { mails: tenderMail.mails, tenders: tenderMail.tenders } } : {}) };
+  const { pack: withT, ...collected } = opts.skipCollect ? { pack: withTrades(withConsentEvents(withTenderImports(pack)), await activeTrades(pack, now)) } : await collectOpportunities(pack, { now, only: opts.only, force: opts.force });
+  if (opts.only) return { status: "dry", ...collected, leads: 0, ...(tenderMail?.status === "ok" ? { tenderMail: { mails: tenderMail.mails, tenders: tenderMail.tenders } } : {}), ...(consents ? { consents } : {}) };
   const ranked = await rankOpportunityLeads(withT, { now, write: !opts.dryRun });
-  const base = { ...collected, ...ranked.stats, leads: ranked.leads.length, ...(tenderMail ? { tenderMail: tenderMail.status === "ok" ? { mails: tenderMail.mails, tenders: tenderMail.tenders } : { skipped: tenderMail.reason ?? "" } } : {}) };
+  const base = { ...collected, ...ranked.stats, leads: ranked.leads.length, ...(tenderMail ? { tenderMail: tenderMail.status === "ok" ? { mails: tenderMail.mails, tenders: tenderMail.tenders } : { skipped: tenderMail.reason ?? "" } } : {}), ...(consents ? { consents } : {}) };
   if (opts.dryRun) return { status: "dry", ...base, shown: ranked.leads };
   // tenders you were sent that have since been awarded: the winner is the customer now
   const awards = pack.delivery.channels.includes("telegram") && telegramConfigured() ? await awardNotices(pack, now, real).catch(() => null) : null;

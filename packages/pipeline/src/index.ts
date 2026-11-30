@@ -40,3 +40,4 @@ export * from "./precedents.js";
 export * from "./award-watch.js";
 export * from "./notice-pdf.js";
 export * from "./tender-import.js";
+export * from "./consent-minutes.js";
