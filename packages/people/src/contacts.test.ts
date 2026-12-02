@@ -93,3 +93,20 @@ describe("buyer years of experience", async () => {
     expect(pickContact([junior, unknown], buyers, null)?.person.name).toBe("Dev Shah");
   });
 });
+
+describe("never_contact and only_listed (buyers.yaml)", () => {
+  const personas = [{ title: "Head of Sales", patterns: ["(?i)\\b(head|vp|vice president|director)\\b.{0,12}\\bsales\\b"], size_bands: [], decision_power: 1 }];
+  const rules = { only_listed: true, never_contact: ["(?i)\\b(founder|ceo|managing director|owner)\\b"] };
+  const who = (name: string, role: string) => ({ name, role, source: "exa" });
+  it("never picks an excluded title, even one that also matches a buyer", () => {
+    const c = pickContact([who("Asha Rao", "Founder & Head of Sales"), who("Ravi Sen", "Vice President Sales at Founder Labs")], personas, null, [], rules);
+    expect(c?.person.name).toBe("Ravi Sen");
+  });
+  it("names nobody rather than falling back to the MD or an unlisted person", () => {
+    expect(pickContact([who("Asha Rao", "Managing Director")], personas, null, [], rules)).toBeNull();
+    expect(pickContact([who("Meera Das", "Plant Engineer")], personas, null, [], rules)).toBeNull();
+  });
+  it("without rules the best available person is still picked", () => {
+    expect(pickContact([who("Asha Rao", "Managing Director")], personas, null)?.person.name).toBe("Asha Rao");
+  });
+});

@@ -24,6 +24,7 @@ describe("LinkedIn result titles", () => {
     expect(got.map((p) => p.name)).toEqual(["Ravi Sample"]);
   });
   it("quotes the company in the query", () => expect(peopleQuery('Contoso "Solar"')).toMatch(/^"Contoso Solar" \(director OR/));
+  it("uses the pack's titles when it sets them", () => expect(peopleQuery("Contoso Solar", '"head of sales" OR "VP sales"')).toBe('"Contoso Solar" ("head of sales" OR "VP sales") site:linkedin.com/in'));
 });
 
 describe("company inbox and phone", () => {
