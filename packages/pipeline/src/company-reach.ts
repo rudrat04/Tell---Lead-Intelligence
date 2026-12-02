@@ -14,7 +14,7 @@
 import { createHash } from "node:crypto";
 import { toRegex, type Pack, capOf } from "@tell/config";
 import { worksAt } from "@tell/intel";
-import { extractAddresses, pickContact, type Contact, type Person } from "@tell/people";
+import { extractAddresses, pickContact, contactable, type Contact, type Person } from "@tell/people";
 import { fetchSitePages, serperPlaces, type SearchHit } from "@tell/watchers";
 import { getDb, accounts, people, peopleSearches, domainMail, suppressionList, and, eq, inArray, sql } from "@tell/db";
 import { neonUsage, type UsageStore } from "./usage.js";
@@ -27,8 +27,10 @@ const SOURCE = "serper-linkedin";
 // ------------------------------------------------------------------------------------------------ pure parts
 
 const SENIOR = "director OR founder OR \"managing director\" OR CEO OR owner OR partner OR \"head of\"";
-/** The Google query for a company's people on LinkedIn (pure; exported for tests). */
-export const peopleQuery = (company: string) => `"${company.replace(/"/g, "")}" (${SENIOR}) site:linkedin.com/in`;
+/** The Google query for a company's people on LinkedIn; `titles` = the pack's `people_query` (pure; exported for tests). */
+export const peopleQuery = (company: string, titles: string = SENIOR) => `"${company.replace(/"/g, "")}" (${titles}) site:linkedin.com/in`;
+/** The cache key of a search: a new `people_query` searches companies again (pure). */
+const queryKey = (titles: string | undefined) => (titles ? `q:${createHash("sha256").update(titles).digest("hex").slice(0, 8)}` : "*");
 
 /** A LinkedIn profile result -> name, role, company (pure; exported for tests). Titles read "Name - Role - Company |
  *  LinkedIn" or "Name - Company | LinkedIn"; anything else (posts, company pages, directories) is no person. */
@@ -51,7 +53,7 @@ export function profilePeople(hits: Pick<SearchHit, "title" | "link">[], company
   const out: Person[] = [];
   for (const h of hits) {
     const p = parseProfileHit(h);
-    if (!p || !p.role || !worksAt(p.company, company) || !rx.some((r) => r.test(p.role!))) continue;
+    if (!p || !p.role || !contactable(p.role, pack.icp) || !worksAt(p.company, company) || !rx.some((r) => r.test(p.role!))) continue;
     if (out.some((o) => o.name.toLowerCase() === p.name.toLowerCase())) continue;
     out.push({ name: p.name, role: `${p.role} at ${p.company}`, linkedin: p.linkedin, source: SOURCE });
   }
@@ -123,7 +125,7 @@ export async function serperPeople(
   });
   const db = getDb();
   const recent = new Set((await db.select({ a: peopleSearches.accountId }).from(peopleSearches).where(and(
-    inArray(peopleSearches.accountId, todo), eq(peopleSearches.provider, SOURCE), sql`${peopleSearches.searchedAt} > ${new Date(Date.now() - REFRESH_DAYS * DAY)}`,
+    inArray(peopleSearches.accountId, todo), eq(peopleSearches.provider, SOURCE), eq(peopleSearches.persona, queryKey(pack.icp.people_query)), sql`${peopleSearches.searchedAt} > ${new Date(Date.now() - REFRESH_DAYS * DAY)}`,
   ))).map((r) => r.a));
   const accts = await db.select({ id: accounts.id, domain: accounts.domain, size: accounts.sizeBand, name: accounts.name }).from(accounts).where(inArray(accounts.id, todo));
   let budget = opts.max ?? capOf("SERPER_PEOPLE_PER_RUN"), looked = 0, found = 0;
@@ -132,7 +134,7 @@ export async function serperPeople(
     if ((await usage.spentToday("serper_people")) >= cap) return { looked, found, skipped: "daily cap reached" };
     await usage.addSpend("serper_people", 1, cap);
     budget--; looked++;
-    const hits = await search(peopleQuery(a.name)).catch(() => null);
+    const hits = await search(peopleQuery(a.name, pack.icp.people_query)).catch(() => null);
     if (!hits) continue; // down: try again next run
     const list = profilePeople(hits, a.name, pack);
     if (write) {
@@ -140,10 +142,10 @@ export async function serperPeople(
         await db.insert(people).values({ accountId: a.id, fullName: p.name, role: p.role, source: SOURCE, confidence: 0.6, profileUrls: { linkedin: p.linkedin ?? undefined }, fetchedAt: new Date() })
           .onConflictDoUpdate({ target: [people.accountId, people.fullName, people.source], set: { role: sql`excluded.role`, fetchedAt: sql`excluded.fetched_at` } }).catch(() => undefined);
       }
-      await db.insert(peopleSearches).values({ accountId: a.id, persona: "*", provider: SOURCE, found: list.length, searchedAt: new Date() })
+      await db.insert(peopleSearches).values({ accountId: a.id, persona: queryKey(pack.icp.people_query), provider: SOURCE, found: list.length, searchedAt: new Date() })
         .onConflictDoUpdate({ target: [peopleSearches.accountId, peopleSearches.persona, peopleSearches.provider], set: { found: list.length, searchedAt: new Date() } });
     }
-    const c = pickContact(list, pack.icp.personas, a.size, opts.preferred?.get(a.id) ?? []);
+    const c = pickContact(list, pack.icp.personas, a.size, opts.preferred?.get(a.id) ?? [], pack.icp);
     if (c) { c.others = othersFor(c, list, pack.icp.personas, opts.preferred?.get(a.id) ?? []); contacts.set(a.id, c); found++; }
   }
   return { looked, found };

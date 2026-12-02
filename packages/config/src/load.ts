@@ -69,7 +69,8 @@ export function parsePack(files: Record<string, string>): Pack {
     const icp = (raw.icp ?? {}) as Record<string, unknown>;
     if (!Array.isArray(list)) throw new PackError("buyers.yaml must hold a `buyers:` list");
     if (Array.isArray(icp.personas) && icp.personas.length) throw new PackError("buyers are set twice: in buyers.yaml and icp.yaml personas (keep buyers.yaml)");
-    raw.icp = { ...icp, personas: list };
+    const { never, only_listed, people_query } = raw.buyers as { never?: unknown; only_listed?: unknown; people_query?: unknown };
+    raw.icp = { ...icp, personas: list, ...(never != null ? { never_contact: never } : {}), ...(only_listed != null ? { only_listed } : {}), ...(people_query != null ? { people_query } : {}) };
     delete raw.buyers;
   }
   // industries.yaml (`industries: { segment: {...} }`): one place per industry, expanded into the ICP fields

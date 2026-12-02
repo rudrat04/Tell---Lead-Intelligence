@@ -28,6 +28,16 @@ export interface Contact {
   warm?: { kind: string; text: string }[];
 }
 
+/** The pack's rules on who is never a contact (buyers.yaml `never`, `only_listed`). */
+export type ContactRules = Partial<Pick<Pack["icp"], "never_contact" | "only_listed">>;
+
+/** May a person with this title be a contact at all? The employer part ("... at Acme") is not read. (pure) */
+export function contactable(role: string | null | undefined, rules: ContactRules = {}): boolean {
+  if (!role || !rules.never_contact?.length) return true;
+  const title = role.replace(/\s+(at|@)\s+.*$/i, "");
+  return !rules.never_contact.map(toRegex).some((r) => r.test(title));
+}
+
 /** Within a persona, prefer the commercial lead: CEO > founder > technical founder. */
 function seniority(role: string | null): number {
   const r = role ?? "";
@@ -40,9 +50,11 @@ function seniority(role: string | null): number {
 
 /**
  * Pick who to reach out to at an account, following the pack's personas in order of preference,
- * restricted to personas meant for the account's size band. Falls back to the most senior known person.
+ * restricted to personas meant for the account's size band. Falls back to the most senior known person, unless the
+ * pack says `only_listed`; a title in `never_contact` is never picked.
  */
-export function pickContact(people: Person[], personas: Pack["icp"]["personas"], sizeBand: string | null, preferred: string[] = []): Contact | null {
+export function pickContact(known: Person[], personas: Pack["icp"]["personas"], sizeBand: string | null, preferred: string[] = [], rules: ContactRules = {}): Contact | null {
+  const people = known.filter((x) => contactable(x.role, rules));
   if (people.length === 0) return null;
   // the personas who own this lead's problem (from its play) come first, whatever the company size
   const ordered = [...preferred.map((t) => personas.find((p) => p.title === t)).filter((p): p is Pack["icp"]["personas"][number] => !!p), ...personas.filter((p) => !preferred.includes(p.title))];
@@ -52,6 +64,7 @@ export function pickContact(people: Person[], personas: Pack["icp"]["personas"],
     const matches = people.filter((x) => x.role && rx.some((r) => r.test(x.role!)) && yearsFit(x, p.years)).sort((a, b) => seniority(b.role) - seniority(a.role));
     if (matches[0]) return { person: matches[0], persona: p.title, note: `${p.title}` };
   }
+  if (rules.only_listed) return null;
   const best = [...people].sort((a, b) => seniority(b.role) - seniority(a.role))[0]!;
   return { person: best, persona: null, note: "no listed person matches your personas for this company size; best available" };
 }

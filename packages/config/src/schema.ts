@@ -203,6 +203,12 @@ export const IcpSchema = z.object({
   /** who to contact at a matching company, in order of preference. Prefer a separate `buyers.yaml` (`buyers:` list, same
    *  shape): the ICP says which companies, the buyers say which people. The loader moves buyers.yaml here. */
   personas: z.array(BuyerSchema).default([]),
+  /** titles that are never a contact, whatever else they match (buyers.yaml `never`: e.g. founders, CEOs, owners) */
+  never_contact: z.array(pattern).default([]),
+  /** only people matching a listed buyer are contacts: no "best available" fallback (buyers.yaml `only_listed`) */
+  only_listed: z.boolean().default(false),
+  /** the titles half of the Google people query, e.g. `"head of sales" OR "VP sales"` (buyers.yaml `people_query`) */
+  people_query: z.string().max(300).optional(),
 });
 
 /** Signal types the code emits; a pack must define each of them in signals.yaml. */

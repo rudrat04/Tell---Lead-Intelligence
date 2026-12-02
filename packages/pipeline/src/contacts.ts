@@ -2,7 +2,7 @@ import type { Pack } from "@tell/config";
 import { fetchYcCompanyProfile, exaPeopleSearch, type YcCompanyProfile, type PeopleSearch } from "@tell/watchers";
 import { toRegex } from "@tell/config";
 import { applyPackIdentity } from "./scheduled.js";
-import { pickContact, acceptPeopleHit, peopleEvents, type Contact, type Person } from "@tell/people";
+import { pickContact, contactable, acceptPeopleHit, peopleEvents, type Contact, type Person } from "@tell/people";
 import { getDb, people, peopleSearches, jobBoards, accounts, signals, and, eq, inArray, sql } from "@tell/db";
 
 const DAY = 86_400_000;
@@ -75,7 +75,7 @@ export async function contactsFor(
         if (budget <= 0) break;
         if (!pref.includes(persona.title) && persona.size_bands.length && acct.size && !persona.size_bands.includes(acct.size)) continue;
         const rx = persona.patterns.map(toRegex);
-        const have = (byAccount.get(acct.id) ?? []).some((p) => p.role && rx.some((r) => r.test(p.role!)));
+        const have = (byAccount.get(acct.id) ?? []).some((p) => p.role && contactable(p.role, pack.icp) && rx.some((r) => r.test(p.role!)));
         if (have || memo.has(`${acct.id}:${persona.title}`)) continue;
         budget--;
         let found: Person[] = [];
@@ -83,7 +83,7 @@ export async function contactsFor(
           const hits = await search.search(`${persona.search ?? persona.title.split("/")[0]!.trim()} at ${company}`, 5);
           found = hits.flatMap((h): Person[] => {
             const p = acceptPeopleHit(h, company, acct.domain, rx);
-            return p ? [{ ...p, workHistory: h.roles.map((r) => ({ title: r.title, company: r.company, from: r.from ?? null, to: r.to ?? null })) }] : [];
+            return p && contactable(p.role, pack.icp) ? [{ ...p, workHistory: h.roles.map((r) => ({ title: r.title, company: r.company, from: r.from ?? null, to: r.to ?? null })) }] : [];
           })
             // (one person can come back twice, e.g. under two profile links: one row per name, or the insert fails)
             .filter((p, i, all) => all.findIndex((q) => q.name === p.name) === i).slice(0, 3);
@@ -115,12 +115,12 @@ export async function contactsFor(
   }
 
   for (const id of accountIds) {
-    const list = byAccount.get(id) ?? [];
+    const list = (byAccount.get(id) ?? []).filter((p) => contactable(p.role, pack.icp));
     // a past client of yours who just joined (champion_moved) is the contact, whatever their title
     const champion = list.find((p) => p.source === "network");
     const contact = champion
       ? { person: champion, persona: null, note: "your past client, new here" }
-      : pickContact(list, pack.icp.personas, sizes.get(id) ?? null, opts.preferred?.get(id) ?? []);
+      : pickContact(list, pack.icp.personas, sizes.get(id) ?? null, opts.preferred?.get(id) ?? [], pack.icp);
     if (contact) contact.others = othersFor(contact, list, pack.icp.personas, opts.preferred?.get(id) ?? []);
     out.set(id, contact);
   }

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { toRegex, type Pack, capOf } from "@tell/config";
-import { pickContact, titleFitsCompany, type Contact, type Person } from "@tell/people";
+import { pickContact, titleFitsCompany, type Contact, type Person, contactable } from "@tell/people";
 import { hunterDomainSearch, type DomainPerson } from "@tell/watchers";
 import { getDb, accounts, people, peopleSearches, emails, suppressionList, and, eq, inArray, sql } from "@tell/db";
 import { findSureEmail, isSureEmail, finderMonthUsed as monthUsed, hunterHasRoom, hunterSpent, type WaterfallDeps } from "./email-apis.js";
@@ -24,7 +24,7 @@ const SOURCE = "hunter";
  *  (pure; exported for tests). An address Hunter verified rides along as the person's verified email. */
 export function domainPeople(list: DomainPerson[], pack: Pick<Pack, "icp">, company: string, domain: string): Person[] {
   const rx = pack.icp.personas.flatMap((p) => p.patterns.map(toRegex));
-  return list.filter((h) => h.position && rx.some((r) => r.test(h.position!)) && titleFitsCompany(h.position, company, domain) && h.address.endsWith(`@${domain.toLowerCase()}`))
+  return list.filter((h) => h.position && contactable(h.position, pack.icp) && rx.some((r) => r.test(h.position!)) && titleFitsCompany(h.position, company, domain) && h.address.endsWith(`@${domain.toLowerCase()}`))
     .map((h) => ({ name: `${h.firstName} ${h.lastName}`.trim(), role: h.position, source: SOURCE, linkedin: h.linkedin,
       ...(h.verified ? { email: { address: h.address, status: "verified" as const, note: "verified (Hunter)" } } : {}) }));
 }
@@ -63,7 +63,7 @@ export async function domainContacts(
       await db.insert(peopleSearches).values({ accountId: a.id, persona: "*", provider: "hunter-domain", found: list.length, searchedAt: new Date() })
         .onConflictDoUpdate({ target: [peopleSearches.accountId, peopleSearches.persona, peopleSearches.provider], set: { found: list.length, searchedAt: new Date() } });
     }
-    const c = pickContact(list, pack.icp.personas, a.size, opts.preferred?.get(a.id) ?? []);
+    const c = pickContact(list, pack.icp.personas, a.size, opts.preferred?.get(a.id) ?? [], pack.icp);
     if (c) { c.others = othersFor(c, list, pack.icp.personas, opts.preferred?.get(a.id) ?? []); contacts.set(a.id, c); found++; }
   }
   return { looked, found };
